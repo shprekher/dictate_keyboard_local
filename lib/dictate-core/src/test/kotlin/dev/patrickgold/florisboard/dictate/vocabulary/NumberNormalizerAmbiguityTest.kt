@@ -1,0 +1,87 @@
+/* Copyright 2026 The Dictate Contributors. SPDX-License-Identifier: Apache-2.0 */
+package dev.patrickgold.florisboard.dictate.vocabulary
+
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.datatest.withData
+import io.kotest.matchers.shouldBe
+
+class NumberNormalizerAmbiguityTest : FunSpec({
+    context("small cardinals in non-numeric context stay as spoken") {
+        withData(
+            "Now I ordered this one",
+            "the one",
+            "that one",
+            "the red one",
+            "a big one",
+            "the big red one",
+            "my one",
+            "this one thing",
+            "one of them",
+            "this is one",
+            "один из них",
+            "одна из лучших",
+            "я сегодня один",
+            "она осталась одна",
+            "он был один",
+            "мы одни дома",
+            "одни проблемы",
+            "одни сутки",
+            "одно и то же",
+            "один за другим",
+            "один на один",
+            "один мой знакомый",
+            "один твой друг",
+            "одна наша коллега",
+            "ещё один вопрос",
+            "еще один вопрос",
+            "ни один человек",
+            "этот один",
+        ) { source ->
+            NumberNormalizer.normalize(source) shouldBe source
+        }
+    }
+
+    context("small cardinals with positive numeric evidence still convert") {
+        withData(
+            "twenty five" to "25",
+            "one percent" to "1%",
+            "один процент" to "1%",
+            "один час" to "1 час",
+            "одна минута" to "1 минута",
+            "один рубль" to "1 рубль",
+            "one person" to "1 person",
+            "around one or two" to "around 1 or 2",
+            "one, two, three" to "1, 2, 3",
+            "дом тридцать семь" to "дом 37",
+            "квартира двести пять" to "квартира 205",
+            "Улица Рябиновая, дом тридцать семь, строение один." to "Улица Рябиновая, дом 37, строение 1.",
+            "плюс семь девятьсот шестнадцать 123 сорок пять шестьдесят семь" to "+79161234567",
+            "8 916 123 45 67" to "89161234567",
+        ) { (source, expected) ->
+            NumberNormalizer.normalize(source) shouldBe expected
+            NumberNormalizer.normalize(expected) shouldBe expected
+        }
+    }
+
+    test("a bare number is still a number") {
+        NumberNormalizer.normalize("one") shouldBe "1"
+        NumberNormalizer.normalize("один") shouldBe "1"
+    }
+
+    test("a following noun alone is not numeric evidence") {
+        NumberNormalizer.normalize("одна заявка и ноль ответов") shouldBe "одна заявка и 0 ответов"
+    }
+
+    context("conservative outcomes that are acceptable either way do not corrupt text") {
+        withData(
+            "I ordered one" to "I ordered 1",
+            "this one report" to "this 1 report",
+            "one report" to "1 report",
+            "один дом" to "1 дом",
+            "один раз" to "1 раз",
+        ) { (source, converted) ->
+            val output = NumberNormalizer.normalize(source)
+            (output == source || output == converted) shouldBe true
+        }
+    }
+})

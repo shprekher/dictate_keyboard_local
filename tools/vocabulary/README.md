@@ -92,6 +92,13 @@ final insertion stage, as before; these are explicit user transformations outsid
   change (inserted word, reordering, deleted content word, negation, number or symbol change)
   keeps the filtered pre-Qwen text. It is a lexical safeguard, **not proof that punctuation
   cannot change meaning**.
+* Small single-token 1-forms (`one`, `один/одна/одно/одни`) are converted only with positive
+  numeric evidence: a quantity cue (`percent`, `час`, `рубль`, `person`), an address/phone/date
+  context, a neighbouring numeral, a quantity preposition (`at`, `около`), or a standalone number.
+  Determiner phrases (`this one`, `the red one`), post-cardinal possessives (`один мой знакомый`),
+  partitives/correlatives (`один из них`, `одно и то же`), copula and zero-copula predicatives
+  (`this is one`, `я сегодня один`), plural `одни`, and unknown contexts stay as spoken. The veto
+  is conservative by design: `один дом`, `один раз`, and `this one report` may remain words.
 * Number normalization has its own visible switch and works with Qwen off. It is a tokenizer
   plus a strict grammar, not a list of regex exceptions. Spoken quantities up to **9999** become
   digits; quantities from **10000** stay in words: `две тысячи пятьсот` -> `2500`, but

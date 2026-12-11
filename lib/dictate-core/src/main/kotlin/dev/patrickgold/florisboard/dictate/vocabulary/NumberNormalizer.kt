@@ -97,6 +97,90 @@ object NumberNormalizer {
     private val addressLabels = setOf("дом", "корпус", "строение", "квартира", "офис", "building", "apartment", "suite")
     private val phoneCues = setOf("телефон", "код", "phone", "code", "номер")
     private val ordinalCues = setOf("floor", "place", "этаж", "место", "этажом")
+
+    /**
+     * Small single-token 1-forms are written as digits only with positive numeric evidence.
+     * The veto is deliberately conservative: a determiner, a post-cardinal possessive, a
+     * partitive/correlative, a copula or zero-copula predicative, or an unknown context keeps
+     * the word as spoken. It never forces or introduces a conversion.
+     */
+    private val ambiguousSmallCardinals = setOf("one", "один", "одна", "одно", "одни")
+
+    private val englishDeterminers = setOf(
+        "this", "that", "these", "those", "the", "a", "an", "my", "your", "his", "her", "its",
+        "our", "their", "another", "each", "every", "either", "neither", "some", "any", "all", "no",
+    )
+    private val russianDeterminers = setOf(
+        "этот", "эта", "это", "эти", "этого", "этой", "этому", "этим", "этом", "этих", "этими",
+        "тот", "та", "то", "те", "того", "той", "тому", "тем", "том", "тех", "теми",
+        "такой", "такая", "такое", "такие", "такого", "такой", "такому", "таким", "таком", "таких", "такими",
+        "самый", "самая", "самое", "самые", "самого", "самой", "самому", "самым", "самом", "самых", "самыми",
+        "мой", "моя", "мое", "мои", "моего", "моей", "моему", "моим", "моем", "моих", "моими",
+        "твой", "твоя", "твое", "твои", "твоего", "твоей", "твоему", "твоим", "твоем", "твоих", "твоими",
+        "свой", "своя", "свое", "свои", "своего", "своей", "своему", "своим", "своем", "своих", "своими",
+        "наш", "наша", "наше", "наши", "нашего", "нашей", "нашему", "нашим", "нашем", "наших", "нашими",
+        "ваш", "ваша", "ваше", "ваши", "вашего", "вашей", "вашему", "вашим", "вашем", "ваших", "вашими",
+        "его", "ее", "их",
+    )
+    private val nonNumericModifiers = englishDeterminers + russianDeterminers + setOf(
+        "only", "just", "still", "even", "not",
+        "еще", "другой", "другая", "другое", "другие", "другого", "другому", "другим", "другом", "других", "другими",
+        "каждый", "каждая", "каждое", "каждые", "каждого", "каждой", "каждому", "каждым", "каждом", "каждых", "каждыми",
+        "любой", "любая", "любое", "любые", "любого", "любому", "любым", "любом", "любых", "любыми",
+        "некий", "некая", "некое", "некие", "некоего", "некой", "некоему", "неким", "некоем", "неких", "некими",
+        "весь", "вся", "все", "всего", "всей", "всему", "всем", "всех", "всеми",
+        "ни", "не", "совсем", "совершенно", "абсолютно", "просто", "только", "лишь",
+    )
+    private val postCardinalDeterminers = englishDeterminers + russianDeterminers
+    private val clauseBreakers = setOf(
+        "and", "or", "but", "nor", "so", "because", "while", "if", "when",
+        "и", "но", "или", "а", "либо", "зато", "однако", "потому", "чтобы", "если", "когда",
+    )
+    private val copulasOrPredicatives = setOf(
+        "is", "was", "are", "were", "be", "been", "being", "am",
+        "быть", "был", "была", "было", "были", "будет", "будут", "буду", "будем", "будешь", "будь",
+        "стал", "стала", "стало", "стали", "станет", "остался", "осталась", "осталось", "остались",
+        "остаться", "оказался", "оказалась", "оказалось", "оказались", "является",
+        "я", "ты", "он", "она", "оно", "мы", "вы", "они", "дома", "здесь", "тут", "там",
+        "сегодня", "сейчас", "всегда", "опять", "снова",
+    )
+    private val partitives = setOf("of", "из")
+    private val quantityPrepositions = setOf(
+        "at", "about", "around", "over", "under", "for", "by", "to",
+        "около", "примерно", "приблизительно", "более", "больше", "менее", "меньше", "свыше",
+        "ровно", "минимум", "максимум", "плюс", "минус",
+    )
+    private val quantityCues = setOf(
+        "percent", "percentage", "page", "pages", "minute", "minutes", "hour", "hours", "day", "days",
+        "week", "weeks", "month", "months", "year", "years", "dollar", "dollars", "euro", "euros",
+        "ruble", "rubles", "rouble", "roubles", "person", "people", "item", "items", "point", "points",
+        "time", "times", "unit", "units", "kg", "kilogram", "kilograms", "gram", "grams", "liter",
+        "liters", "litre", "litres", "meter", "meters", "metre", "metres", "kilometer", "kilometers",
+        "kilometre", "kilometres", "cm", "mm", "degree", "degrees",
+        "секунда", "секунды", "секунд", "минута", "минуты", "минут", "час", "часа", "часов",
+        "день", "дня", "дней", "сутки", "суток", "неделя", "недели", "недель", "месяц", "месяца",
+        "месяцев", "год", "года", "лет", "рубль", "рубля", "рублей", "копейка", "копейки", "копеек",
+        "доллар", "доллара", "долларов", "евро", "тысяча", "тысячи", "тысяч", "миллион", "миллиона",
+        "миллионов", "процент", "процента", "процентов", "градус", "градуса", "градусов", "грамм",
+        "грамма", "граммов", "килограмм", "килограмма", "килограммов", "кг", "тонна", "тонны", "тонн",
+        "литр", "литра", "литров", "миллилитр", "миллилитра", "миллилитров", "мл", "метр", "метра",
+        "метров", "километр", "километра", "километров", "км", "сантиметр", "сантиметра", "сантиметров",
+        "см", "миллиметр", "миллиметра", "миллиметров", "мм", "мегабайт", "гигабайт", "терабайт", "мб",
+        "гб", "тб", "страница", "страницы", "страниц", "пункт", "пункта", "пунктов", "балл", "балла",
+        "баллов", "единица", "единицы", "единиц", "этаж", "этажа", "этажей", "штука", "штуки", "штук",
+    )
+    private val genericHeads = setOf(
+        "thing", "things", "stuff", "one", "ones", "kind", "sort", "type", "way",
+        "something", "anything", "everything", "nothing",
+        "вещь", "вещи", "дело", "дела", "случай", "случаи", "вариант", "варианты", "способ", "способы",
+        "тип", "типы", "вид", "виды", "момент", "моменты", "вопрос", "вопросы", "проблема", "проблемы",
+        "название", "названия", "слово", "слова", "человек", "люди", "друг", "подруга", "знакомый",
+        "знакомая", "нечто", "ничего", "все",
+    )
+    private val fractionWords = setOf(
+        "half", "halves", "quarter", "quarters", "third", "thirds", "fourth", "fourths",
+        "fifth", "fifths", "tenth", "tenths",
+    )
     private val scalePlurals = setOf("тысячи", "тысяч", "миллионы", "миллионов", "миллиарды", "миллиардов")
     private val commaMentionBefore = setOf("слово", "термин", "знак", "нужна", "ставится", "стоит",
         "пропущена", "лишняя", "пропущенная", "такая", "эта", "где", "зачем")
@@ -121,8 +205,11 @@ object NumberNormalizer {
     private fun base(w: String): Int? = en[w] ?: ru[w]
     private fun cyrillic(w: String) = w.any { it in 'а'..'я' || it == 'ё' }
     private fun latin(w: String) = w.any { it in 'a'..'z' }
+    /** Russian set lookup tolerates the STT's inconsistent "ё"/"е". */
+    private fun ruKey(w: String) = w.replace('ё', 'е')
     private fun numberWord(w: String) = base(w) != null || w == "hundred" || w in scales || w in ordinalEn || w in ordinalRu
     private fun numericToken(w: String) = numberWord(w) || w in decimalMarkers || w in denominator
+    private fun isAmbiguousSmallCardinal(w: String) = ruKey(w) in ambiguousSmallCardinals
 
     /** Used by the meaning guard, so it must recognize every word the normalizer can rewrite. */
     fun isNumberWord(w: String): Boolean {
@@ -336,6 +423,122 @@ object NumberNormalizer {
             return value.toString()
         }
 
+        fun joined(index: Int): Boolean = gapAt(index) == Gap.PLAIN || gapAt(index) == Gap.HYPHEN
+
+        /** A determiner can sit up to three modifying words before the cardinal. */
+        fun hasDeterminerBefore(start: Int): Boolean {
+            if (!joined(start)) return false
+            var probe = start - 1
+            var steps = 0
+            while (probe >= 0 && steps < 4) {
+                val word = ruKey(key(probe))
+                if (word in clauseBreakers) return false
+                if (word in nonNumericModifiers) return true
+                steps++
+                if (probe == 0 || !joined(probe)) return false
+                probe--
+            }
+            return false
+        }
+
+        fun hasDeterminerAfter(end: Int): Boolean = joined(end) && ruKey(key(end)) in postCardinalDeterminers
+
+        fun partitiveOrIdiom(end: Int): Boolean {
+            if (!joined(end)) return false
+            val first = ruKey(key(end))
+            if (first in partitives) return true
+            if (!joined(end + 1)) return false
+            val second = ruKey(key(end + 1))
+            val third = ruKey(key(end + 2))
+            if (first == "и" && (second == "то" || second == "тот") && third == "же") return true
+            if (first == "за" && second in setOf("другим", "другой", "другом", "другими")) return true
+            if (first == "на" && second in ambiguousSmallCardinals) return true
+            if (first == "к" && second in setOf("одному", "одной")) return true
+            return false
+        }
+
+        fun copulaBefore(start: Int): Boolean =
+            joined(start) && ruKey(key(start - 1)) in copulasOrPredicatives
+
+        fun quantityPrepositionBefore(start: Int): Boolean {
+            if (!joined(start)) return false
+            val previous = ruKey(key(start - 1))
+            if (previous in quantityPrepositions) return true
+            if (previous == "than" && joined(start - 1) && key(start - 2) in setOf("more", "less", "fewer")) return true
+            if (previous == "to" && joined(start - 1) && key(start - 2) == "up") return true
+            if (previous == "чем" && joined(start - 1) &&
+                ruKey(key(start - 2)) in setOf("более", "менее", "больше", "меньше")
+            ) {
+                return true
+            }
+            return false
+        }
+
+        fun quantityCueAfter(end: Int): Boolean {
+            val nextWord = ruKey(key(end))
+            if (nextWord in genericHeads) return false
+            if (nextWord in quantityCues || nextWord in units || nextWord in percents ||
+                nextWord in denominator || nextWord in decimalMarkers || nextWord in ordinalCues ||
+                nextWord in months || nextWord in fractionWords
+            ) {
+                return true
+            }
+            if (nextWord in setOf("am", "pm")) return true
+            if (nextWord == "o" && ruKey(key(end + 1)) == "clock") return true
+            if (nextWord == "and" && ruKey(key(end + 1)) == "a" &&
+                ruKey(key(end + 2)) in fractionWords
+            ) {
+                return true
+            }
+            return nextWord.isNotEmpty() && (literal(nextWord) || base(nextWord) != null ||
+                nextWord == "hundred" || nextWord in scales || nextWord in ordinalEn || nextWord in ordinalRu)
+        }
+
+        fun hasPositiveEvidence(
+            start: Int,
+            end: Int,
+            signed: Boolean,
+            positive: Boolean,
+            address: Boolean,
+            dateContext: Boolean,
+            forced: Boolean,
+            half: Boolean,
+        ): Boolean {
+            if (signed || positive || address || dateContext || forced || half) return true
+            // A bare number is still a number: "one", "один".
+            if (start == 0 && end == tokens.size) return true
+            if (quantityPrepositionBefore(start)) return true
+            if (quantityCueAfter(end)) return true
+            return false
+        }
+
+        /**
+         * Conservative veto for "one"/"один" and friends. It may only refuse a replacement;
+         * it never creates one. Unknown contexts abstain.
+         */
+        fun vetoAmbiguousCardinal(
+            start: Int,
+            end: Int,
+            words: List<String>,
+            signed: Boolean,
+            positive: Boolean,
+            address: Boolean,
+            dateContext: Boolean,
+            forced: Boolean,
+            half: Boolean,
+        ): Boolean {
+            if (words.size != 1 || !isAmbiguousSmallCardinal(words[0])) return false
+            if (signed || positive) return false
+            // Plural "одни" is "alone"/"only" far more often than a quantity.
+            if (ruKey(words[0]) == "одни") return true
+            if (hasPositiveEvidence(start, end, signed, positive, address, dateContext, forced, half)) return false
+            if (hasDeterminerBefore(start)) return true
+            if (hasDeterminerAfter(end)) return true
+            if (partitiveOrIdiom(end)) return true
+            if (copulaBefore(start)) return true
+            return true
+        }
+
         while (i < tokens.size) {
             val start = i
             val token = tokens[i]
@@ -445,6 +648,10 @@ object NumberNormalizer {
             val forbiddenContext = previous in setOf("a", "an") && words.size == 1 && !dateContext
             val forced = address || connectedPrevious && previous in phoneCues
             val half = connectedNext && next == "с" && key(end + 1) == "половиной"
+            if (vetoAmbiguousCardinal(start, end, words, signed, positive, address, dateContext, forced, half)) {
+                i = end
+                continue
+            }
 
             var replacement: String? = null
             var consumeHalf = false
