@@ -64,6 +64,15 @@ class PersonalVocabulary(val entries: List<VocabularyEntry>) {
         return expected.all { (term, n) -> (actual[term] ?: 0) >= n }
     }
 
+    /** True for a preferred spelling, so the guard and filter never treat it as a filler or a typo. */
+    fun isPreferred(token: String): Boolean = fold(token) in preferred
+
+    /** True when [from] is an explicit alias (or the preferred form) of [to]. */
+    fun mapsTo(from: String, to: String): Boolean {
+        val target = substitutions[fold(from)] ?: return false
+        return fold(target) == fold(to)
+    }
+
     /** One pass over source spans: longest exact alias first, never cascading replacements. */
     fun apply(input: String): String {
         val tokens = wordPattern.findAll(input).toList()

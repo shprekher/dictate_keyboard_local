@@ -65,12 +65,13 @@ class LocalCleanupPromptTest {
     }
 
     @Test
-    fun `blank selected personalized field preserves the default hesitation-filter path`() = runBlocking<Unit> {
+    fun `blank selected personalized field falls back to the model default instruction`() = runBlocking<Unit> {
         LocalCleanupPipeline.complete(
             "Uh, hello.", LocalCleanupModel.GEC_ID, true,
             instructionOverride = LocalCleanupPrompt.customOverride(custom, "  "),
         ) { prompt, prefix ->
-            assertEquals(LocalCleanupText.prompt("hello.", true, LocalCleanupModel.GEC_INSTRUCTION), prompt)
+            // Hesitation removal happens in TranscriptRefinement, so the pipeline sees the raw turn.
+            assertEquals(LocalCleanupText.prompt("Uh, hello.", true, LocalCleanupModel.GEC_INSTRUCTION), prompt)
             assertEquals(LocalCleanupText.prefix(true, LocalCleanupModel.GEC_INSTRUCTION), prefix)
             "Hello."
         }

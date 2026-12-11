@@ -73,15 +73,6 @@ class LocalCleanupTextTest {
     }
 
     @Test
-    fun `GEC prefilter removes only standalone English hesitation sounds`() {
-        assertEquals("I think we should meet.", LocalCleanupText.withoutHesitations("Uh, I, uh, think we should meet."))
-        assertEquals("Uh-huh, I agree.", LocalCleanupText.withoutHesitations("Uh-huh, I agree."))
-        assertEquals("Umbrella and human stay.", LocalCleanupText.withoutHesitations("Umbrella and human stay."))
-        assertEquals("Эээ, hello", LocalCleanupText.withoutHesitations("Эээ, hello"))
-        assertEquals("", LocalCleanupText.withoutHesitations("uh"))
-    }
-
-    @Test
     fun `a model-specific instruction replaces the default cleanup prompt`() {
         val override = LocalCleanupModel.GEC_INSTRUCTION
         val prompt = LocalCleanupText.prompt("Привте, как дила?", cleanupOnly = true, override = override)

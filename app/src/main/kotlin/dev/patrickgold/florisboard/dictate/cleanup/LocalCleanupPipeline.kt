@@ -1,6 +1,9 @@
 /* Copyright 2026. SPDX-License-Identifier: Apache-2.0 */
 package dev.patrickgold.florisboard.dictate.cleanup
 
+import dev.patrickgold.florisboard.dictate.vocabulary.HesitationFilter
+import dev.patrickgold.florisboard.dictate.vocabulary.TranscriptChunker
+
 /** Request policy shared by every provider entry point, independently of Android/JNI. */
 internal object LocalCleanupPipeline {
     suspend fun automatic(input: String, enabled: Boolean, cleanup: suspend () -> String): String =
@@ -25,18 +28,39 @@ internal object LocalCleanupPipeline {
     ): String {
         requireSupportedTask(modelId, cleanupOnly)
         if (input.isBlank()) return input
+        // A turn of nothing but hesitation sounds has nothing to clean; do not spend inference on it.
+        // The deterministic filter in TranscriptRefinement removes them on the normal path.
+        if (HesitationFilter.apply(input, language).none { it.isLetterOrDigit() }) return input
+
         val personalized = instructionOverride?.takeIf { it.isNotBlank() }
-        val effectiveInput = if (personalized == null && LocalCleanupModel.needsHesitationPrefilter(modelId)) {
-            LocalCleanupText.withoutHesitations(input, language)
-        } else {
-            input
-        }
-        // Do not ask a model to invent text for an empty turn or erase an existing selection.
-        if (effectiveInput.none { it.isLetterOrDigit() }) return input
         val instruction = personalized ?: LocalCleanupPrompt.defaultFor(modelId)
-        return LocalCleanupText.validatedOutput(infer(
-            LocalCleanupText.prompt(effectiveInput, cleanupOnly, instruction),
-            LocalCleanupText.cachePrefix(cleanupOnly, effectiveInput, instruction),
-        ))
+        val chunks = TranscriptChunker.chunk(input)
+        val output = if (chunks.size == 1) {
+            cleanupChunk(input, cleanupOnly, instruction, infer)
+        } else {
+            buildString {
+                for ((index, chunk) in chunks.withIndex()) {
+                    if (chunk.text.any { it.isLetterOrDigit() }) {
+                        append(cleanupChunk(chunk.text, cleanupOnly, instruction, infer))
+                    } else {
+                        append(chunk.text)
+                    }
+                    if (index < chunks.lastIndex) append(chunk.separatorAfter)
+                }
+            }
+        }
+        return LocalCleanupText.validatedOutput(output)
     }
+
+    private suspend fun cleanupChunk(
+        input: String,
+        cleanupOnly: Boolean,
+        instruction: String,
+        infer: suspend (prompt: String, prefix: String) -> String,
+    ): String = LocalCleanupText.validatedOutput(
+        infer(
+            LocalCleanupText.prompt(input, cleanupOnly, instruction),
+            LocalCleanupText.cachePrefix(cleanupOnly, input, instruction),
+        ),
+    )
 }

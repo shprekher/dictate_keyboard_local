@@ -4,8 +4,10 @@ CPU-only llama.cpp, pinned by `build-android.sh`. No HTTP client, server, cloud 
 
 ## Cleanup-only workflow and prompt selection
 
-`LocalCleanupPipeline` applies task checks, optional hesitation filtering, prompt construction and output
-validation before a result can be committed. There is one automatic pass when Cleanup is enabled;
+`LocalCleanupPipeline` applies task checks, prompt construction, chunking for long transcripts and output
+validation before a result can be committed. The deterministic hesitation filter lives in
+`TranscriptRefinement` (core), so it applies before inference for every dictation, independent of this
+pipeline and of whether cleanup is enabled. There is one automatic model pass when Cleanup is enabled;
 manual rewording, spoken editing commands, saved/queued/auto-apply prompts and the separate AI formatting
 pass have been removed. Retired editing requests are rejected before inference for every checkpoint.
 Saved prompt data and legacy preference values remain on disk but do not participate in dictation.
@@ -21,20 +23,26 @@ silently activated. The former prompt-panel keyboard action now opens cleanup se
 Preloading and inference use the same resolved instruction. Changing that instruction changes the
 native prefix, invalidating stale prefix state. Default prompts are unchanged. Personalized prompts
 can increase token cost and reduce GEC accuracy; the UI warns that GEC was trained with its Russian
-default. Personalized mode bypasses the default hesitation filter so it cannot contradict the user's
-explicit instruction about preserving words.
+default.
 
-With the model default selected, GEC's English hesitation pre-pass preserves quoted text, uppercase acronyms, word/compound boundaries
-and paragraph breaks. Explicit non-English language choices and mixed-script text bypass it. No-match
-input is returned exactly as supplied; only whitespace and punctuation adjacent to removed sounds are
-repaired. Automatic language detection is not a semantic classifier, so ambiguous forms may remain.
-If filtering leaves no words, the original input is retained without invoking inference, rather than
-generating from an empty turn or allowing an empty result to overwrite a selection. Neither instruction
-was lengthened by these changes.
+The deterministic filter in `dev.patrickgold.florisboard.dictate.vocabulary.HesitationFilter` runs
+on the transcript itself, not inside this pipeline. It removes standalone English and Russian
+hesitation sounds before the model, protects quoted text, compounds, units, names, URLs and personal
+vocabulary terms, repairs only adjacent whitespace and capitalisation, and leaves an utterance that
+was nothing but fillers unchanged. It applies on every dictation, even when cleanup is off or fails.
+An explicit non-English language disables it; auto-detect filters per script. Automatic language
+detection is not a semantic classifier, so ambiguous forms may remain.
 
-`EnglishHesitationFilterTest`, `LocalCleanupPromptTest` and `LocalCleanupPipelineTest` cover these rules,
-the public provider's pre-JNI rejections, and the controller's keep-original path. Pipeline integration tests substitute the
-inference callback; they are not model-quality or physical-phone benchmarks.
+The guard now judges edits individually: filler/repeat deletions, punctuation, casing, personal
+vocabulary substitutions and dictionary-backed spelling fixes are allowed; a disallowed substitution
+is reverted, and a structural change keeps the filtered pre-model text. Numbers, negations and
+symbols remain invariants. Long transcripts are split at sentence/paragraph boundaries under a
+2,500-character budget so a model context limit cannot discard the whole cleanup.
+
+`HesitationFilterTest`, `MeaningGuardTest`, `TranscriptChunkerTest`, `TranscriptRefinementTest`,
+`LocalCleanupPromptTest` and `LocalCleanupPipelineTest` cover these rules, the public provider's
+pre-JNI rejections, and the controller's keep-original path. Pipeline integration tests substitute
+the inference callback; they are not model-quality or physical-phone benchmarks.
 
 ## Resident model and fixed-prefix cache
 

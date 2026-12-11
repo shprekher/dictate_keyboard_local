@@ -73,9 +73,6 @@ object LocalCleanupModel {
     /** Model-specific system instruction, when the checkpoint was trained with one. */
     fun instructionFor(id: String?): String? = if (id == GEC_ID) GEC_INSTRUCTION else null
 
-    /** GEC preserves words by design; its English fillers need a deterministic pre-pass. */
-    fun needsHesitationPrefilter(id: String?): Boolean = id == GEC_ID
-
     /** The GEC fine-tune is a proofreader, not a general instruction-following model. */
     fun supportsEditing(id: String?): Boolean = id == QUALITY_ID || id == FAST_ID
 

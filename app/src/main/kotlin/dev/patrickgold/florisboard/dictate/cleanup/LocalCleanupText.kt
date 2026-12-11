@@ -18,9 +18,6 @@ object LocalCleanupText {
         "unless translation is explicitly requested. Return only the edited text, without explanations, " +
         "labels or thinking."
 
-    fun withoutHesitations(input: String, language: String? = null): String =
-        EnglishHesitationFilter.apply(input, language)
-
     private fun instructionText(cleanupOnly: Boolean, override: String?): String =
         if (cleanupOnly) override?.takeIf { it.isNotBlank() } ?: CLEANUP_INSTRUCTION else EDIT_INSTRUCTION
 

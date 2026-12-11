@@ -14,7 +14,8 @@ latency as priorities. Recognition and cleanup work offline after the selected m
 been downloaded, without a provider account, subscription or remote inference server.
 
 The goal is to keep what the speaker said, including names, slang and mixed-language phrases.
-Cleanup is optional and conservative. Unfamiliar words are not automatically treated as errors,
+Standalone hesitation sounds are removed by a deterministic filter, whatever the model does; the
+model pass is optional and conservative. Unfamiliar words are not automatically treated as errors,
 and personal vocabulary lets users specify preferred spellings without retraining a model.
 Ambiguous number expressions stay as spoken.
 
@@ -29,9 +30,11 @@ the selected models.
   Dolphin and others, downloaded explicitly by the user.
 - **Realtime and batch transcription**, floating-button dictation into any app, transcription
   history with optional retained audio, file/voice-note transcription from the share sheet.
-- **Optional on-device cleanup** with llama.cpp and a Qwen3 checkpoint: one pass can remove
-  hesitation sounds and correct punctuation and casing. A conservative guard may reject changes;
-  cleanup failure retains the original transcript. Model output can still contain mistakes.
+- **Deterministic hesitation removal, then optional on-device cleanup** with llama.cpp and a Qwen3
+  checkpoint. Standalone fillers (`uh`, `um`, `hmm`, `er`, Russian `э`/`эм`) are removed before
+  the model, on every dictation, whether cleanup is on or off. The model adds punctuation, casing,
+  spelling and clear self-corrections; an edit-aware guard reverts changes it cannot verify.
+  Cleanup failure retains the filtered transcript. Model output can still contain mistakes.
 - **Visible cleanup prompt** — the model's default instruction is shown, and a personalized prompt
   can replace it (blank falls back to the default).
 - **Bilingual vocabulary and number normalization** — English/Russian dictionaries, a personal

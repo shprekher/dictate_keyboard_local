@@ -3794,6 +3794,7 @@ object DictateController {
         return withContext(Dispatchers.Default) {
             dev.patrickgold.florisboard.dictate.vocabulary.TranscriptRefinement.refine(
                 transcript, preparation.first, preparation.second, normalizeNumbers,
+                prefs.dictate.activeInputLanguage.get(),
             ) { source -> cleanupTranscript(context, source, cleanupEnabled) }
         }
     }

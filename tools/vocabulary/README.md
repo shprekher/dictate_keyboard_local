@@ -51,7 +51,8 @@ Failure to load the index preserves transcription and personal vocabulary functi
 ## Policy and pipeline
 
 Existing ASR (including Parakeet) -> personal exact aliases + ranked spelling candidates
--> existing optional Qwen cleanup -> deterministic numbers -> lexical safety guard -> text.
+-> deterministic hesitation filter -> optional Qwen cleanup -> deterministic numbers
+-> edit-aware lexical guard -> text.
 No streaming path, model replacement, model download, model-selection migration or extra
 inference is introduced. Existing user-configured find/replace mappings still run at the
 final insertion stage, as before; these are explicit user transformations outside this guard.
@@ -84,11 +85,13 @@ final insertion stage, as before; these are explicit user transformations outsid
   it is not unrestricted contextual ASR rescoring or an automatic grammar corrector.
 * Slang roots (кринж, вайб, рофл, имб, etc.) suppress candidate generation across inflections.
   **All** other unknown terms still remain unchanged. No forced translation/transliteration.
-* The guard rejects reordered/new words, deleted negations/quantities, altered acronyms,
-  names/technical spellings and slang substitutions. It allows punctuation, capitalization,
-  known hesitation sounds and immediate nonnumeric/nonnegative repetition removal. A rejection
-  retains the pre-Qwen text. Thus some legitimate grammatical corrections will also be rejected.
-  It is a lexical safeguard, **not proof that punctuation cannot change meaning**.
+* The guard judges edits individually. It allows punctuation, capitalization, hesitation-sound
+  and immediate nonnumeric/nonnegative repetition removal, explicit personal-vocabulary
+  substitutions and dictionary-backed spelling fixes (unknown -> known, same first letter and
+  script, at most two edits). A disallowed substitution is reverted on its own; a structural
+  change (inserted word, reordering, deleted content word, negation, number or symbol change)
+  keeps the filtered pre-Qwen text. It is a lexical safeguard, **not proof that punctuation
+  cannot change meaning**.
 * Number normalization has its own visible switch and works with Qwen off. It is a tokenizer
   plus a strict grammar, not a list of regex exceptions. Spoken quantities up to **9999** become
   digits; quantities from **10000** stay in words: `две тысячи пятьсот` -> `2500`, but

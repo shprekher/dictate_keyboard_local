@@ -31,9 +31,6 @@ class LocalCleanupModelTest {
         )
         assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupModel.instructionFor(spec.id))
         assertEquals(listOf("en", "ru", "kk"), spec.languages)
-        assertEquals(true, LocalCleanupModel.needsHesitationPrefilter(spec.id))
-        assertEquals(false, LocalCleanupModel.needsHesitationPrefilter(LocalCleanupModel.QUALITY_ID))
-        assertEquals(false, LocalCleanupModel.needsHesitationPrefilter(LocalCleanupModel.FAST_ID))
     }
 
     @Test

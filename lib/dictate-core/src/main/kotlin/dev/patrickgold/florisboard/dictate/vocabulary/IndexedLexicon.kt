@@ -97,6 +97,66 @@ class VocabularyCorrector(
         return VocabularyAnalysis(corrected, candidates)
     }
 
+    fun isKnown(word: String): Boolean = lexicon.contains(fold(word))
+
+    /**
+     * A conservative, dictionary-backed spelling correction: an unknown token becomes a known one,
+     * with the same first letter and script, at most two edits away (one transposition counts as
+     * one). Real words are never "corrected" into other real words.
+     */
+    fun isSpellingFix(from: String, to: String): Boolean {
+        val a = fold(from)
+        val b = fold(to)
+        if (a == b) return true
+        if (a.length !in 3..32 || b.length !in 3..32) return false
+        if (a.first() != b.first()) return false
+        if (!sameScript(a, b)) return false
+        if (!lexicon.contains(b) || lexicon.contains(a)) return false
+        return damerau(a, b) <= 2
+    }
+
+    private fun sameScript(a: String, b: String): Boolean {
+        fun script(word: String): Int? {
+            var latin = false
+            var cyrillic = false
+            for (char in word) {
+                when (Character.UnicodeScript.of(char.code)) {
+                    Character.UnicodeScript.LATIN -> latin = true
+                    Character.UnicodeScript.CYRILLIC -> cyrillic = true
+                    else -> if (char.isLetter()) return null
+                }
+            }
+            return when {
+                latin && !cyrillic -> 1
+                cyrillic && !latin -> 2
+                else -> null
+            }
+        }
+        val left = script(a) ?: return false
+        return left == script(b)
+    }
+
+    /** Optimal-string-alignment distance, bounded to the 32-character tokens accepted above. */
+    private fun damerau(a: String, b: String): Int {
+        val distance = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) distance[i][0] = i
+        for (j in 0..b.length) distance[0][j] = j
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                distance[i][j] = minOf(
+                    distance[i - 1][j] + 1,
+                    distance[i][j - 1] + 1,
+                    distance[i - 1][j - 1] + cost,
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    distance[i][j] = minOf(distance[i][j], distance[i - 2][j - 2] + 1)
+                }
+            }
+        }
+        return distance[a.length][b.length]
+    }
+
     companion object {
         fun phonetic(word: String): String = fold(word).replace('ё', 'е').replace('й', 'и')
             .replace('з', 'с').replace('б', 'п').replace('д', 'т').replace('г', 'к').replace('в', 'ф')

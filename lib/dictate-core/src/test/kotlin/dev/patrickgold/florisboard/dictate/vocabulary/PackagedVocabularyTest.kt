@@ -39,6 +39,18 @@ class PackagedVocabularyTest {
             }
             assertFalse(lexicon.contains("qzxvnotarealword"))
             val corrector = VocabularyCorrector(lexicon)
+            // The guard's spelling allowance must work on the real index, in both scripts.
+            for ((from, to) in listOf(
+                "recieved" to "received",
+                "commitee" to "committee",
+                "qarterly" to "quarterly",
+                "Tusday" to "Tuesday",
+                "работающеми" to "работающими",
+            )) {
+                assertTrue(corrector.isSpellingFix(from, to), "$from -> $to")
+            }
+            assertFalse(corrector.isSpellingFix("Tusday", "Saturday"))
+            assertFalse(corrector.isSpellingFix("form", "from"), "real words are never corrected")
             val personal = PersonalVocabulary.parse("OpenCode | опен код\niPhone")
             val workloads = mapOf(
                 "english" to "hello world we need twenty five samples for the developers",

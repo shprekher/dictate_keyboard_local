@@ -12,20 +12,36 @@ import java.util.concurrent.TimeoutException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** Exercises the production request pipeline with an inference boundary, not prompt substrings alone. */
 class LocalCleanupPipelineTest {
     private val gec = LocalCleanupModel.GEC_ID
 
     @Test
-    fun `GEC automatic cleanup filters before constructing the unchanged production prompt`() = runBlocking<Unit> {
-        val output = LocalCleanupPipeline.complete("Uh, I, uh, think we should meet.", gec, true, "en") { prompt, prefix ->
-            val expected = "I think we should meet."
-            assertEquals(LocalCleanupText.prompt(expected, true, LocalCleanupModel.GEC_INSTRUCTION), prompt)
+    fun `automatic cleanup sends the transcript unchanged with the model instruction`() = runBlocking<Unit> {
+        val input = "Uh, I, uh, think we should meet."
+        val output = LocalCleanupPipeline.complete(input, gec, true, "en") { prompt, prefix ->
+            // Deterministic hesitation removal happens in TranscriptRefinement, not here.
+            assertEquals(LocalCleanupText.prompt(input, true, LocalCleanupModel.GEC_INSTRUCTION), prompt)
             assertEquals(LocalCleanupText.prefix(true, LocalCleanupModel.GEC_INSTRUCTION), prefix)
             "  I think we should meet.  "
         }
         assertEquals("I think we should meet.", output)
+    }
+
+    @Test
+    fun `long transcripts are cleaned in chunks and rejoined`() = runBlocking<Unit> {
+        val paragraph = "This is a sentence about the project. ".repeat(80)
+        val input = "$paragraph\n\n${paragraph.replace("project", "deadline")}"
+        var calls = 0
+        val output = LocalCleanupPipeline.complete(input, LocalCleanupModel.QUALITY_ID, true) { _, _ ->
+            calls++
+            "Part $calls."
+        }
+        assertTrue(calls >= 2, "expected chunked inference, got $calls call(s)")
+        assertTrue("Part 1." in output)
+        assertTrue("Part 2." in output)
     }
 
     @Test
