@@ -114,10 +114,10 @@ object NumberNormalizer {
     private val addressLabels = setOf("дом", "корпус", "строение", "квартира", "офис", "building", "apartment", "suite")
     private val phoneCues = setOf("телефон", "код", "phone", "code", "номер")
     /**
-     * Strong phone framing for joining groups across "и"/"and". "код"/"code" alone is not
-     * enough: "код 1234 и три" is a code plus a count, not a phone number.
+     * Strong phone framing for joining groups across "и"/"and". "код"/"code" and bare
+     * "номер"/"number" are not enough: they also introduce order and document numbers.
      */
-    private val phoneJoinPhrases = setOf("phone", "phones", "telephone", "telephones", "number")
+    private val phoneJoinPhrases = setOf("phone", "phones", "telephone", "telephones")
     private val ordinalCues = setOf("floor", "place", "этаж", "место", "этажом")
 
     /**
@@ -450,37 +450,71 @@ object NumberNormalizer {
             return true
         }
 
-        /** Strong phone words immediately before the run. "код"/"code" are intentionally absent. */
+        /** Strong phone words immediately before the run. Order-number cues are intentionally absent. */
         fun phoneCueBefore(index: Int): Boolean {
             val word = key(index)
-            return word.startsWith("телефон") || word.startsWith("номер") || word in phoneJoinPhrases
+            return word.startsWith("телефон") || word in phoneJoinPhrases
         }
 
         /**
-         * True when the groups on both sides of "и"/"and" form a plausible phone number:
-         * digit-only groups with 9–15 digits in total. This is what keeps "Код 1234 и три"
-         * and "plus 3 and 5" from collapsing into one number, while "плюс 7228 1442 14 и 42"
-         * still joins.
+         * Parses one phone group starting at [start]: a literal, a short cardinal phrase
+         * ("шестьдесят семь"), or a dictated digit run ("five six seven eight").
+         * Returns digit length and the exclusive end.
+         */
+        fun onePhoneGroup(start: Int, limit: Int): Pair<Int, Int>? {
+            if (start >= limit) return null
+            if (tokens[start].literal) return key(start).length to start + 1
+            var bestEnd = -1
+            var bestDigits = -1
+            var end = start + 1
+            while (end <= limit && end - start <= 5) {
+                if (end > start + 1 && !(gapAt(end - 1) == Gap.PLAIN || gapAt(end - 1) == Gap.HYPHEN)) break
+                if (!(numericToken(key(end - 1)) || tokens[end - 1].literal)) break
+                val value = integer((start until end).map(::key))
+                if (value != null && value in 0..9999) {
+                    bestEnd = end
+                    bestDigits = value.toString().length
+                }
+                end++
+            }
+            var runEnd = start
+            while (runEnd < limit && isDigitWord(key(runEnd)) &&
+                (runEnd == start || gapAt(runEnd) == Gap.PLAIN)
+            ) {
+                runEnd++
+            }
+            val runDigits = runEnd - start
+            return when {
+                runDigits > bestDigits -> runDigits to runEnd
+                bestEnd >= 0 -> bestDigits to bestEnd
+                else -> null
+            }
+        }
+
+        /** Total digits in the complete groups before a connector. */
+        fun phoneGroupsDigits(start: Int, limit: Int): Int? {
+            var i = start
+            var total = 0
+            while (i < limit) {
+                val group = onePhoneGroup(i, limit) ?: return null
+                total += group.first
+                if (group.second <= i) return null
+                i = group.second
+            }
+            return total
+        }
+
+        /**
+         * True when the groups on both sides of "и"/"and" form a plausible phone number.
+         * A phone-sized payload is required; a leading 7/8 alone is not evidence, so
+         * "Сравни 7000 и 10000" and "Проверь заказы 80001 и 80002" keep the conjunction.
          */
         fun phoneJoinAt(andIndex: Int, numberStart: Int): Boolean {
-            var digits = 0
-            for (j in numberStart until andIndex) {
-                val word = key(j)
-                digits += when {
-                    tokens[j].literal -> word.length
-                    isDigitWord(word) -> 1
-                    else -> return false
-                }
-            }
+            val before = phoneGroupsDigits(numberStart, andIndex) ?: return false
             val next = andIndex + 1
             if (next >= tokens.size) return false
-            val nextWord = key(next)
-            val nextDigits = when {
-                tokens[next].literal -> nextWord.length
-                isDigitWord(nextWord) -> 1
-                else -> return false
-            }
-            return digits + nextDigits in 9..15
+            val after = onePhoneGroup(next, tokens.size)?.first ?: return false
+            return before + after in 10..15
         }
 
         fun canExtend(end: Int, numberStart: Int, phoneContext: Boolean): Boolean {
@@ -739,9 +773,7 @@ object NumberNormalizer {
                 i = start + 1
                 continue
             }
-            val phoneContext = positive || numberAt > 0 && phoneCueBefore(numberAt - 1) ||
-                key(numberAt) in setOf("7", "8", "семь", "восемь", "seven", "eight") ||
-                tokens[numberAt].literal && key(numberAt).first() in "78"
+            val phoneContext = positive || numberAt > 0 && phoneCueBefore(numberAt - 1)
 
             // Eleven digits split by ASR pauses: cross commas only for a complete 7/8 number.
             if (!signed || positive) {
@@ -788,6 +820,7 @@ object NumberNormalizer {
             val hyphenated = (numberAt + 1 until end).any {
                 gapAt(it) == Gap.HYPHEN && !tokens[it].literal && !tokens[it - 1].literal
             }
+            val hasHyphenGap = (numberAt + 1 until end).any { gapAt(it) == Gap.HYPHEN }
 
             val words = (numberAt until end).map(::key)
             val previous = key(start - 1)
@@ -911,7 +944,7 @@ object NumberNormalizer {
                     val digitCue = positive || connectedPrevious && previous in phoneCues
                     replacement = digitRun(words, digitCue, dropConnectors = phoneSpan, hyphenated = hyphenated)
                 }
-                if (replacement == null && words.count { it == "and" } == 1) {
+                if (replacement == null && !hasHyphenGap && words.count { it == "and" } == 1) {
                     val split = words.indexOf("and")
                     val a = simpleValue(words.take(split))
                     val b = simpleValue(words.drop(split + 1))
