@@ -70,6 +70,15 @@ object NumberNormalizer {
         "миллиард" to 1000000000L, "миллиарда" to 1000000000L, "миллиардов" to 1000000000L)
     /** A scale word that may stand alone with an implicit "one" ("тысячу рублей"). */
     private val implicitScaleUnits = setOf("тысяча", "тысячу", "тысячей", "тысячью", "миллион", "миллиард")
+    /**
+     * Nominative digit words usable in a dictated digit sequence. Oblique forms such as
+     * "одного", "одной" and "двух" are deliberately excluded: they signal a range or a
+     * grammatical phrase ("одного-двух", "одну семью"), not digits to concatenate.
+     */
+    private val digitWords = setOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ноль", "нуль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
+    )
     private val ordinalEn = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
         "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth")
         .withIndex().associate { it.value to it.index + 1 } + mapOf("thirtieth" to 30, "fortieth" to 40, "fiftieth" to 50, "hundredth" to 100)
@@ -104,6 +113,11 @@ object NumberNormalizer {
     private val plus = setOf("плюс", "plus")
     private val addressLabels = setOf("дом", "корпус", "строение", "квартира", "офис", "building", "apartment", "suite")
     private val phoneCues = setOf("телефон", "код", "phone", "code", "номер")
+    /**
+     * Strong phone framing for joining groups across "и"/"and". "код"/"code" alone is not
+     * enough: "код 1234 и три" is a code plus a count, not a phone number.
+     */
+    private val phoneJoinPhrases = setOf("phone", "phones", "telephone", "telephones", "number")
     private val ordinalCues = setOf("floor", "place", "этаж", "место", "этажом")
 
     /**
@@ -118,7 +132,7 @@ object NumberNormalizer {
     /** Collective nouns that can turn "сорок" into the genitive plural of "сорока". */
     private val magpieCollectives = setOf("стая", "стаи", "стаю", "стаей", "стае", "стаях", "стаям", "стаями")
     /** Frames in which "семью" is the instrumental of seven, not the noun "семья". */
-    private val sevenInstrumentalCues = setOf("с", "со", "нас", "вас", "их", "всех")
+    private val sevenInstrumentalCues = setOf("с", "со", "нас", "вас", "всех")
 
     private val englishDeterminers = setOf(
         "this", "that", "these", "those", "the", "a", "an", "my", "your", "his", "her", "its",
@@ -239,6 +253,7 @@ object NumberNormalizer {
     private fun latin(w: String) = w.any { it in 'a'..'z' }
     /** Russian set lookup tolerates the STT's inconsistent "ё"/"е". */
     private fun ruKey(w: String) = w.replace('ё', 'е')
+    private fun isDigitWord(w: String) = ruKey(w) in digitWords
     private fun numberWord(w: String) = base(w) != null || w == "hundred" || w in scales || w in ordinalEn || w in ordinalRu
     private fun numericToken(w: String) = numberWord(w) || w in decimalMarkers || w in denominator
     private fun isAmbiguousSmallCardinal(w: String) = base(ruKey(w)) == 1
@@ -331,13 +346,20 @@ object NumberNormalizer {
     }
 
     /** Digit-by-digit runs and spoken telephone groups. Returns null unless it is a plausible run. */
-    private fun digitRun(words: List<String>, phoneCue: Boolean): String? {
-        // In a phone run, "и"/"and" are just group separators; drop them before parsing.
-        val input = if (phoneCue) words.filterNot { it in connectors } else words
+    private fun digitRun(
+        words: List<String>,
+        phoneCue: Boolean,
+        dropConnectors: Boolean = false,
+        hyphenated: Boolean = false,
+    ): String? {
+        // A hyphen between spoken numerals is a range ("одного-двух", "one-two"), never digits.
+        if (hyphenated) return null
+        // Only a confirmed phone run may drop "и"/"and" as a group separator.
+        val input = if (dropConnectors) words.filterNot { it in connectors } else words
         if (input.isEmpty() || input.size > 32) return null
         val alphabetic = input.filterNot(::literal)
         if (alphabetic.any(::cyrillic) && alphabetic.any(::latin)) return null
-        if (input.all { literal(it) || base(it) in 0..9 }) {
+        if (input.all { literal(it) || isDigitWord(it) }) {
             val digits = input.joinToString("") { if (literal(it)) it else base(it).toString() }
             if (input.size >= 2 && (input.any { !literal(it) } || input.all { it.length == 1 }) || phoneCue || digits.length in 7..15) return digits
         }
@@ -428,7 +450,40 @@ object NumberNormalizer {
             return true
         }
 
-        fun canExtend(end: Int): Boolean {
+        /** Strong phone words immediately before the run. "код"/"code" are intentionally absent. */
+        fun phoneCueBefore(index: Int): Boolean {
+            val word = key(index)
+            return word.startsWith("телефон") || word.startsWith("номер") || word in phoneJoinPhrases
+        }
+
+        /**
+         * True when the groups on both sides of "и"/"and" form a plausible phone number:
+         * digit-only groups with 9–15 digits in total. This is what keeps "Код 1234 и три"
+         * and "plus 3 and 5" from collapsing into one number, while "плюс 7228 1442 14 и 42"
+         * still joins.
+         */
+        fun phoneJoinAt(andIndex: Int, numberStart: Int): Boolean {
+            var digits = 0
+            for (j in numberStart until andIndex) {
+                val word = key(j)
+                digits += when {
+                    tokens[j].literal -> word.length
+                    isDigitWord(word) -> 1
+                    else -> return false
+                }
+            }
+            val next = andIndex + 1
+            if (next >= tokens.size) return false
+            val nextWord = key(next)
+            val nextDigits = when {
+                tokens[next].literal -> nextWord.length
+                isDigitWord(nextWord) -> 1
+                else -> return false
+            }
+            return digits + nextDigits in 9..15
+        }
+
+        fun canExtend(end: Int, numberStart: Int, phoneContext: Boolean): Boolean {
             val k = key(end)
             val previous = key(end - 1)
             // A formatted decimal is complete; a scale noun after a denominator is a unit
@@ -441,9 +496,8 @@ object NumberNormalizer {
             if (k in connectors) {
                 val decimalish = previous in setOf("целых", "целая") || k == "and" ||
                     (end + 1 until minOf(tokens.size, end + 5)).any { key(it) in denominator }
-                // A spoken "и" between literal phone groups is a separator, not a clause boundary.
-                val literalRun = k == "и" && tokens[end - 1].literal
-                return (decimalish || literalRun) && nextNumeric
+                val phoneRun = phoneContext && phoneJoinAt(end, numberStart)
+                return (decimalish || phoneRun) && nextNumeric
             }
             if (k == "дробь") return nextNumeric
             if (!(numericToken(k) || tokens[end].literal)) return false
@@ -685,6 +739,9 @@ object NumberNormalizer {
                 i = start + 1
                 continue
             }
+            val phoneContext = positive || numberAt > 0 && phoneCueBefore(numberAt - 1) ||
+                key(numberAt) in setOf("7", "8", "семь", "восемь", "seven", "eight") ||
+                tokens[numberAt].literal && key(numberAt).first() in "78"
 
             // Eleven digits split by ASR pauses: cross commas only for a complete 7/8 number.
             if (!signed || positive) {
@@ -723,7 +780,14 @@ object NumberNormalizer {
             }
 
             var end = numberAt + 1
-            while (end < tokens.size && canExtend(end)) end++
+            var phoneSpan = false
+            while (end < tokens.size && canExtend(end, numberAt, phoneContext)) {
+                if (key(end) in connectors && phoneContext && phoneJoinAt(end, numberAt)) phoneSpan = true
+                end++
+            }
+            val hyphenated = (numberAt + 1 until end).any {
+                gapAt(it) == Gap.HYPHEN && !tokens[it].literal && !tokens[it - 1].literal
+            }
 
             val words = (numberAt until end).map(::key)
             val previous = key(start - 1)
@@ -845,12 +909,12 @@ object NumberNormalizer {
                     }
                 } else if (!(connectedNext && (next in units || next in percents))) {
                     val digitCue = positive || connectedPrevious && previous in phoneCues
-                    replacement = digitRun(words, digitCue)
+                    replacement = digitRun(words, digitCue, dropConnectors = phoneSpan, hyphenated = hyphenated)
                 }
                 if (replacement == null && words.count { it == "and" } == 1) {
                     val split = words.indexOf("and")
-                    val a = integer(words.take(split))
-                    val b = integer(words.drop(split + 1))
+                    val a = simpleValue(words.take(split))
+                    val b = simpleValue(words.drop(split + 1))
                     if (a != null && b != null) replacement = "$a and $b"
                 }
                 if (replacement == null && connectedPrevious && previous in setOf("at", "в") && words.size in 2..4) {

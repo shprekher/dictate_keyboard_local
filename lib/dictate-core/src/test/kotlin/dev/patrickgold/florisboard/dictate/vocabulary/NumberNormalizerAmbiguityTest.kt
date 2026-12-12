@@ -128,9 +128,43 @@ class NumberNormalizerAmbiguityTest : FunSpec({
         }
     }
 
+    context("ranges and oblique forms are not digit runs") {
+        withData(
+            "В течение одного-двух дней",
+            "У меня одного два телефона",
+            "После одной-двух попыток",
+            "два-три дня",
+            "one-two days",
+        ) { source ->
+            NumberNormalizer.normalize(source) shouldBe source
+            NumberNormalizer.normalize(NumberNormalizer.normalize(source)) shouldBe source
+        }
+    }
+
+    context("numeric groups around и/and join only in a phone run") {
+        withData(
+            "плюс 7228 1442 14 и 42" to "+722814421442",
+            "телефон 7228 1442 14 и 42" to "телефон 722814421442",
+            "номер 7228 1442 14 и 42" to "номер 722814421442",
+            "8 916 123 45 и 67" to "89161234567",
+            "Код 1234 и три попытки" to "Код 1234 и 3 попытки",
+            "Температура плюс 3 и 5 градусов" to "Температура +3 и 5 градусов",
+            "Код 1234 и 5678" to "Код 1234 и 5678",
+            "номер 1234 и 5678" to "номер 1234 и 5678",
+            "phone 555 1234 and 5678" to "phone 55512345678",
+            "code 1234 and three attempts" to "code 1234 and 3 attempts",
+            "Temperature plus 3 and 5 degrees" to "Temperature +3 and 5 degrees",
+        ) { (source, expected) ->
+            NumberNormalizer.normalize(source) shouldBe expected
+            NumberNormalizer.normalize(expected) shouldBe expected
+        }
+    }
+
     context("number homonyms need a numeric frame") {
         withData(
             "я люблю семью" to "я люблю семью",
+            "Я видел одну семью" to "Я видел одну семью",
+            "Мы пригласили их семью на ужин" to "Мы пригласили их семью на ужин",
             "с семью рублями" to "с 7 рублями",
             "нас семью" to "нас 7",
             "стая сорок" to "стая сорок",
