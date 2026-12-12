@@ -300,24 +300,26 @@ object NumberNormalizer {
 
     /** Digit-by-digit runs and spoken telephone groups. Returns null unless it is a plausible run. */
     private fun digitRun(words: List<String>, phoneCue: Boolean): String? {
-        if (words.isEmpty() || words.size > 32) return null
-        val alphabetic = words.filterNot(::literal)
+        // In a phone run, "и"/"and" are just group separators; drop them before parsing.
+        val input = if (phoneCue) words.filterNot { it in connectors } else words
+        if (input.isEmpty() || input.size > 32) return null
+        val alphabetic = input.filterNot(::literal)
         if (alphabetic.any(::cyrillic) && alphabetic.any(::latin)) return null
-        if (words.all { literal(it) || base(it) in 0..9 }) {
-            val digits = words.joinToString("") { if (literal(it)) it else base(it).toString() }
-            if (words.size >= 2 && (words.any { !literal(it) } || words.all { it.length == 1 }) || phoneCue || digits.length in 7..15) return digits
+        if (input.all { literal(it) || base(it) in 0..9 }) {
+            val digits = input.joinToString("") { if (literal(it)) it else base(it).toString() }
+            if (input.size >= 2 && (input.any { !literal(it) } || input.all { it.length == 1 }) || phoneCue || digits.length in 7..15) return digits
         }
         val result = StringBuilder()
         var i = 0
-        while (i < words.size) {
-            if (literal(words[i])) {
-                result.append(words[i++])
+        while (i < input.size) {
+            if (literal(input[i])) {
+                result.append(input[i++])
                 continue
             }
-            var end = minOf(i + 5, words.size)
+            var end = minOf(i + 5, input.size)
             var group: Long? = null
             while (end > i) {
-                group = integer(words.subList(i, end))?.takeIf { it in 0..999 }
+                group = integer(input.subList(i, end))?.takeIf { it in 0..999 }
                 if (group != null) break
                 end--
             }
@@ -407,7 +409,9 @@ object NumberNormalizer {
             if (k in connectors) {
                 val decimalish = previous in setOf("целых", "целая") || k == "and" ||
                     (end + 1 until minOf(tokens.size, end + 5)).any { key(it) in denominator }
-                return decimalish && nextNumeric
+                // A spoken "и" between literal phone groups is a separator, not a clause boundary.
+                val literalRun = k == "и" && tokens[end - 1].literal
+                return (decimalish || literalRun) && nextNumeric
             }
             if (k == "дробь") return nextNumeric
             if (!(numericToken(k) || tokens[end].literal)) return false

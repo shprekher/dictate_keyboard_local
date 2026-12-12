@@ -72,6 +72,23 @@ class NumberNormalizerAmbiguityTest : FunSpec({
         NumberNormalizer.normalize("одна заявка и ноль ответов") shouldBe "одна заявка и 0 ответов"
     }
 
+    context("spoken phone groups with и are joined") {
+        withData(
+            "плюс 7228 1442 14 и 42" to "+722814421442",
+            "плюс 7228 1442 14 42" to "+722814421442",
+            "Давай попробуем номер телефона. плюс 7228 1442 14 и 42" to "Давай попробуем номер телефона. +722814421442",
+            "плюс 7 228 1442 14 и 42" to "+722814421442",
+            "8 916 123 45 67" to "89161234567",
+            "one and two" to "1 and 2",
+            "один и два" to "один и 2",
+            "8 228 1442 14 42" to "8 228 1442 14 42",
+            "два и семь сотых" to "2,07",
+        ) { (source, expected) ->
+            NumberNormalizer.normalize(source) shouldBe expected
+            NumberNormalizer.normalize(expected) shouldBe expected
+        }
+    }
+
     context("conservative outcomes that are acceptable either way do not corrupt text") {
         withData(
             "I ordered one" to "I ordered 1",
