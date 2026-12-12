@@ -1,0 +1,33 @@
+diff --git a/sherpa-onnx/csrc/offline-transducer-greedy-search-nemo-decoder.cc b/sherpa-onnx/csrc/offline-transducer-greedy-search-nemo-decoder.cc
+index 50121bd..768bdfa 100644
+--- a/sherpa-onnx/csrc/offline-transducer-greedy-search-nemo-decoder.cc
++++ b/sherpa-onnx/csrc/offline-transducer-greedy-search-nemo-decoder.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <iterator>
++#include <limits>
+ #include <utility>
+ #include <vector>
+ 
+@@ -149,13 +150,16 @@ static OfflineTransducerDecoderResult DecodeOneTDT(
+     const float *token_logits = p_logit;
+     const float *duration_logits = p_logit + vocab_size;
+ 
++    std::copy(token_logits, token_logits + vocab_size,
++              token_logits_copy.begin());
++    // Suppress <unk> (id 0) in NeMo TDT decoding. Some multilingual models otherwise
++    // emit it for out-of-vocabulary characters (e.g. Cyrillic "ё").
++    token_logits_copy[0] = -std::numeric_limits<float>::infinity();
+     auto y = static_cast<int32_t>(std::distance(
+-        token_logits,
+-        std::max_element(token_logits, token_logits + vocab_size)));
++        token_logits_copy.data(),
++        std::max_element(token_logits_copy.data(), token_logits_copy.data() + vocab_size)));
+ 
+     // Apply LogSoftmax to token logits and get log probability
+-    std::copy(token_logits, token_logits + vocab_size,
+-              token_logits_copy.begin());
+     LogSoftmax(token_logits_copy.data(), vocab_size);
+     float log_prob = token_logits_copy[y];
+ 
