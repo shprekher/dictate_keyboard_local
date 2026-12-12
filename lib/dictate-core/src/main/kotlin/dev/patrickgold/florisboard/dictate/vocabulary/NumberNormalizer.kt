@@ -25,7 +25,12 @@ object NumberNormalizer {
         .split(' ').withIndex().associate { it.value to it.index } +
         mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)
     private val ru = mapOf(
-        "ноль" to 0, "нуль" to 0, "один" to 1, "одна" to 1, "одно" to 1, "одну" to 1,
+        "ноль" to 0, "нуль" to 0,
+        // Every form of "one" is a potential pronoun/determiner. They are mapped so the
+        // numeral grammar can parse them, but conversion is gated by the ambiguity veto below.
+        "один" to 1, "одна" to 1, "одно" to 1, "одну" to 1, "одни" to 1,
+        "одного" to 1, "одному" to 1, "одним" to 1, "одном" to 1,
+        "одной" to 1, "одною" to 1, "одних" to 1, "одними" to 1,
         "два" to 2, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5, "шесть" to 6,
         "семь" to 7, "восемь" to 8, "девять" to 9, "десять" to 10, "одиннадцать" to 11,
         "двенадцать" to 12, "тринадцать" to 13, "четырнадцать" to 14, "пятнадцать" to 15,
@@ -60,8 +65,11 @@ object NumberNormalizer {
     )
     private val scales = mapOf("thousand" to 1000L, "million" to 1000000L, "billion" to 1000000000L,
         "тысяча" to 1000L, "тысячи" to 1000L, "тысяч" to 1000L,
+        "тысячу" to 1000L, "тысячей" to 1000L, "тысячью" to 1000L,
         "миллион" to 1000000L, "миллиона" to 1000000L, "миллионов" to 1000000L,
         "миллиард" to 1000000000L, "миллиарда" to 1000000000L, "миллиардов" to 1000000000L)
+    /** A scale word that may stand alone with an implicit "one" ("тысячу рублей"). */
+    private val implicitScaleUnits = setOf("тысяча", "тысячу", "тысячей", "тысячью", "миллион", "миллиард")
     private val ordinalEn = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
         "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth")
         .withIndex().associate { it.value to it.index + 1 } + mapOf("thirtieth" to 30, "fortieth" to 40, "fiftieth" to 50, "hundredth" to 100)
@@ -99,12 +107,18 @@ object NumberNormalizer {
     private val ordinalCues = setOf("floor", "place", "этаж", "место", "этажом")
 
     /**
-     * Small single-token 1-forms are written as digits only with positive numeric evidence.
-     * The veto is deliberately conservative: a determiner, a post-cardinal possessive, a
-     * partitive/correlative, a copula or zero-copula predicative, or an unknown context keeps
-     * the word as spoken. It never forces or introduces a conversion.
+     * A single-token form of "one" is written as a digit only with positive numeric evidence.
+     * Detection is automatic via [base] == 1, so adding a new one-form to the numeral dictionary
+     * cannot silently bypass the veto. The veto is deliberately conservative: a determiner, a
+     * fixed non-numeric construction, a copula or an unknown context keeps the word as spoken.
+     * It never forces or introduces a conversion. Plural "одни" is always kept: it is
+     * "alone/only" far more often than a count.
      */
-    private val ambiguousSmallCardinals = setOf("one", "один", "одна", "одно", "одни")
+    private val alwaysWordOneForms = setOf("одни")
+    /** Collective nouns that can turn "сорок" into the genitive plural of "сорока". */
+    private val magpieCollectives = setOf("стая", "стаи", "стаю", "стаей", "стае", "стаях", "стаям", "стаями")
+    /** Frames in which "семью" is the instrumental of seven, not the noun "семья". */
+    private val sevenInstrumentalCues = setOf("с", "со", "нас", "вас", "их", "всех")
 
     private val englishDeterminers = setOf(
         "this", "that", "these", "those", "the", "a", "an", "my", "your", "his", "her", "its",
@@ -130,6 +144,23 @@ object NumberNormalizer {
         "некий", "некая", "некое", "некие", "некоего", "некой", "некоему", "неким", "некоем", "неких", "некими",
         "весь", "вся", "все", "всего", "всей", "всему", "всем", "всех", "всеми",
         "ни", "не", "совсем", "совершенно", "абсолютно", "просто", "только", "лишь",
+    )
+    /**
+     * Agreement classes for the correlative identity construction "один и тот же".
+     * Both halves must share a class. "один и ту же" does not agree and is therefore not
+     * the idiom: in "номер один и ту же дату" the one-form is an ordinary numeral.
+     */
+    private val oneAgreement = mapOf(
+        "один" to "m", "одного" to "gen", "одному" to "dat", "одним" to "ins", "одном" to "pre",
+        "одна" to "f", "одной" to "f-obl", "одною" to "f-obl", "одну" to "f-acc",
+        "одно" to "n",
+        "одни" to "pl", "одних" to "pl-gen", "одними" to "pl-ins",
+    )
+    private val thatAgreement = mapOf(
+        "тот" to "m", "того" to "gen", "тому" to "dat", "тем" to "ins", "том" to "pre",
+        "та" to "f", "той" to "f-obl", "ту" to "f-acc",
+        "то" to "n",
+        "те" to "pl", "тех" to "pl-gen", "теми" to "pl-ins",
     )
     private val postCardinalDeterminers = englishDeterminers + russianDeterminers
     private val clauseBreakers = setOf(
@@ -157,17 +188,18 @@ object NumberNormalizer {
         "time", "times", "unit", "units", "kg", "kilogram", "kilograms", "gram", "grams", "liter",
         "liters", "litre", "litres", "meter", "meters", "metre", "metres", "kilometer", "kilometers",
         "kilometre", "kilometres", "cm", "mm", "degree", "degrees",
-        "секунда", "секунды", "секунд", "минута", "минуты", "минут", "час", "часа", "часов",
-        "день", "дня", "дней", "сутки", "суток", "неделя", "недели", "недель", "месяц", "месяца",
-        "месяцев", "год", "года", "лет", "рубль", "рубля", "рублей", "копейка", "копейки", "копеек",
+        "секунда", "секунды", "секунд", "секунду", "минута", "минуты", "минут", "минуту", "час", "часа", "часов",
+        "день", "дня", "дней", "сутки", "суток", "неделя", "недели", "недель", "неделю", "месяц", "месяца",
+        "месяцев", "год", "года", "лет", "рубль", "рубля", "рублей", "копейка", "копейки", "копеек", "копейку",
         "доллар", "доллара", "долларов", "евро", "тысяча", "тысячи", "тысяч", "миллион", "миллиона",
         "миллионов", "процент", "процента", "процентов", "градус", "градуса", "градусов", "грамм",
-        "грамма", "граммов", "килограмм", "килограмма", "килограммов", "кг", "тонна", "тонны", "тонн",
+        "грамма", "граммов", "килограмм", "килограмма", "килограммов", "кг", "тонна", "тонны", "тонн", "тонну",
         "литр", "литра", "литров", "миллилитр", "миллилитра", "миллилитров", "мл", "метр", "метра",
         "метров", "километр", "километра", "километров", "км", "сантиметр", "сантиметра", "сантиметров",
         "см", "миллиметр", "миллиметра", "миллиметров", "мм", "мегабайт", "гигабайт", "терабайт", "мб",
-        "гб", "тб", "страница", "страницы", "страниц", "пункт", "пункта", "пунктов", "балл", "балла",
-        "баллов", "единица", "единицы", "единиц", "этаж", "этажа", "этажей", "штука", "штуки", "штук",
+        "гб", "тб", "страница", "страницы", "страниц", "страницу", "пункт", "пункта", "пунктов", "балл", "балла",
+        "баллов", "единица", "единицы", "единиц", "единицу", "этаж", "этажа", "этажей", "штука", "штуки", "штук", "штуку",
+        "миллисекунда", "миллисекунды", "миллисекунд", "миллисекунду", "миля", "мили", "миль", "милю",
     )
     private val genericHeads = setOf(
         "thing", "things", "stuff", "one", "ones", "kind", "sort", "type", "way",
@@ -209,7 +241,7 @@ object NumberNormalizer {
     private fun ruKey(w: String) = w.replace('ё', 'е')
     private fun numberWord(w: String) = base(w) != null || w == "hundred" || w in scales || w in ordinalEn || w in ordinalRu
     private fun numericToken(w: String) = numberWord(w) || w in decimalMarkers || w in denominator
-    private fun isAmbiguousSmallCardinal(w: String) = ruKey(w) in ambiguousSmallCardinals
+    private fun isAmbiguousSmallCardinal(w: String) = base(ruKey(w)) == 1
 
     /** Used by the meaning guard, so it must recognize every word the normalizer can rewrite. */
     fun isNumberWord(w: String): Boolean {
@@ -253,7 +285,7 @@ object NumberNormalizer {
             val scale = scales[word]
             when {
                 scale != null -> {
-                    if (group == 0L && index == 0 && word in setOf("тысяча", "миллион", "миллиард")) group = 1
+                    if (group == 0L && index == 0 && word in implicitScaleUnits) group = 1
                     if (group == 0L || scale >= lastScale || lastWasAnd) return null
                     total += group * scale
                     group = 0; previous = 1000; lastScale = scale
@@ -447,17 +479,29 @@ object NumberNormalizer {
 
         fun hasDeterminerAfter(end: Int): Boolean = joined(end) && ruKey(key(end)) in postCardinalDeterminers
 
-        fun partitiveOrIdiom(end: Int): Boolean {
+        /**
+         * Constructions whose one-form has a confirmed non-numeric meaning. They are checked
+         * before positive numeric evidence: "номер один и тот же" must stay words even though
+         * "номер" is a numeric cue. A construction only matches when its grammar agrees.
+         */
+        fun fixedNonNumeric(start: Int, end: Int): Boolean {
             if (!joined(end)) return false
             val first = ruKey(key(end))
+            // Partitive selection from a set: "один из них", "одна из лучших".
             if (first in partitives) return true
-            if (!joined(end + 1)) return false
-            val second = ruKey(key(end + 1))
-            val third = ruKey(key(end + 2))
-            if (first == "и" && (second == "то" || second == "тот") && third == "же") return true
+            val second = if (joined(end + 1)) ruKey(key(end + 1)) else ""
+            val third = if (joined(end + 2)) ruKey(key(end + 2)) else ""
+            // "один и тот же" and every gender/number/case variant.
+            val oneClass = oneAgreement[ruKey(key(end - 1))]
+            if (first == "и" && third == "же" && oneClass != null &&
+                thatAgreement[second] == oneClass) return true
             if (first == "за" && second in setOf("другим", "другой", "другом", "другими")) return true
-            if (first == "на" && second in ambiguousSmallCardinals) return true
+            if (first == "на" && isAmbiguousSmallCardinal(second)) return true
             if (first == "к" && second in setOf("одному", "одной")) return true
+            if (first == "в" && second == "один") return true
+            val previous = if (joined(start)) ruKey(key(start - 1)) else ""
+            if (previous in setOf("с", "со") && second in setOf("стороны", "сторон")) return true
+            if (previous == "в" && ruKey(key(start - 2)) == "один") return true
             return false
         }
 
@@ -498,6 +542,49 @@ object NumberNormalizer {
                 nextWord == "hundred" || nextWord in scales || nextWord in ordinalEn || nextWord in ordinalRu)
         }
 
+        /** Instrumental plural nouns/adjectives are the expected frame of numeric "семью". */
+        fun instrumentalPlural(word: String): Boolean =
+            cyrillic(word) && (word.endsWith("ами") || word.endsWith("ями") ||
+                word.endsWith("ыми") || word.endsWith("ими"))
+
+        /** "семью" is also the accusative of "семья"; require a numeric instrumental frame. */
+        fun sevenInstrumental(start: Int, end: Int): Boolean {
+            val previous = if (joined(start)) ruKey(key(start - 1)) else ""
+            if (previous in sevenInstrumentalCues) return true
+            if (end >= tokens.size || !joined(end)) return false
+            val next = ruKey(key(end))
+            if (numericToken(next) || tokens[end].literal) return true
+            return instrumentalPlural(next)
+        }
+
+        /** "сорок" is also the genitive plural of "сорока" after a collective noun. */
+        fun magpie(start: Int, end: Int): Boolean {
+            val previous = if (joined(start)) ruKey(key(start - 1)) else ""
+            if (previous !in magpieCollectives) return false
+            return !quantityCueAfter(end)
+        }
+
+        /**
+         * "три" is also the imperative of "тереть". After the numeral, a noun is in genitive
+         * singular (-а/-я for masculine/neuter, -ы/-и for feminine). A soft sign or -у/-ю
+         * cannot be that form, and plural adjectives never end that way, so the verb reading wins.
+         */
+        fun imperativeThree(end: Int): Boolean {
+            if (end >= tokens.size || !joined(end)) return false
+            val next = key(end)
+            return cyrillic(next) && (next.endsWith("ь") || next.endsWith("у") || next.endsWith("ю"))
+        }
+
+        fun homonymWithoutNumberSense(start: Int, end: Int, words: List<String>): Boolean {
+            if (words.size != 1) return false
+            return when (ruKey(words[0])) {
+                "семью" -> !sevenInstrumental(start, end)
+                "сорок" -> magpie(start, end)
+                "три" -> imperativeThree(end)
+                else -> false
+            }
+        }
+
         fun hasPositiveEvidence(
             start: Int,
             end: Int,
@@ -532,13 +619,12 @@ object NumberNormalizer {
             half: Boolean,
         ): Boolean {
             if (words.size != 1 || !isAmbiguousSmallCardinal(words[0])) return false
-            if (signed || positive) return false
-            // Plural "одни" is "alone"/"only" far more often than a quantity.
-            if (ruKey(words[0]) == "одни") return true
+            if (ruKey(words[0]) in alwaysWordOneForms) return true
+            // Fixed non-numeric constructions outrank numeric cues: "номер один и тот же".
+            if (fixedNonNumeric(start, end)) return true
             if (hasPositiveEvidence(start, end, signed, positive, address, dateContext, forced, half)) return false
             if (hasDeterminerBefore(start)) return true
             if (hasDeterminerAfter(end)) return true
-            if (partitiveOrIdiom(end)) return true
             if (copulaBefore(start)) return true
             return true
         }
@@ -652,7 +738,8 @@ object NumberNormalizer {
             val forbiddenContext = previous in setOf("a", "an") && words.size == 1 && !dateContext
             val forced = address || connectedPrevious && previous in phoneCues
             val half = connectedNext && next == "с" && key(end + 1) == "половиной"
-            if (vetoAmbiguousCardinal(start, end, words, signed, positive, address, dateContext, forced, half)) {
+            val homonym = !signed && !positive && homonymWithoutNumberSense(start, end, words)
+            if (homonym || vetoAmbiguousCardinal(start, end, words, signed, positive, address, dateContext, forced, half)) {
                 i = end
                 continue
             }
