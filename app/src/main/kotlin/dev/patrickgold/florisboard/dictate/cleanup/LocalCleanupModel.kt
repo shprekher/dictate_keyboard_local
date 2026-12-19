@@ -7,6 +7,7 @@ import dev.patrickgold.florisboard.dictate.provider.LocalModelFile
 import dev.patrickgold.florisboard.dictate.provider.LocalModelSpec
 import dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider
 import dev.patrickgold.florisboard.dictate.provider.ModelCredit
+import dev.patrickgold.florisboard.dictate.vocabulary.TranscriptChunker
 import java.io.File
 
 /**
@@ -26,10 +27,13 @@ object LocalCleanupModel {
     private const val FAST_CREDIT_URL = "https://huggingface.co/Qwen/Qwen3-0.6B"
     private const val GEC_CREDIT_URL = "https://huggingface.co/loqira/Qwen3.5-0.8B-GEC-KAZ-RUS-ENG"
 
-    /** Publisher's trained GEC instruction, used by default unless the user explicitly overrides it. */
+    /** Publisher's trained GEC instruction. GEC is single-turn and always uses this exact prompt. */
     const val GEC_INSTRUCTION = "Отформатируй текст голосового ввода: расставь пунктуацию и заглавные " +
         "буквы, разбей на абзацы, исправь опечатки и орфографические ошибки. Сохрани язык, слова и " +
         "смысл, ничего не добавляй от себя."
+
+    /** GEC was trained in a 2048-token context; its chunks are kept smaller than the generic budget. */
+    const val GEC_MAX_CHUNK_CHARS = 2_000
 
     val QUALITY = LocalModelSpec(
         id = QUALITY_ID,
@@ -75,6 +79,10 @@ object LocalCleanupModel {
 
     /** The GEC fine-tune is a proofreader, not a general instruction-following model. */
     fun supportsEditing(id: String?): Boolean = id == QUALITY_ID || id == FAST_ID
+
+    /** Per-model chunk budget: GEC's training context is shorter than the generic cleanup context. */
+    fun chunkCharsFor(id: String?): Int =
+        if (id == GEC_ID) GEC_MAX_CHUNK_CHARS else TranscriptChunker.MAX_CHARS
 
     /** The previous single-model API still points at the quality checkpoint. */
     val spec: LocalModelSpec get() = QUALITY

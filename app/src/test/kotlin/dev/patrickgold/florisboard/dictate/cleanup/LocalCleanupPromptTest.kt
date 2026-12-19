@@ -5,8 +5,9 @@ import dev.patrickgold.florisboard.dictate.data.prompts.DictatePromptDefaults
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LocalCleanupPromptTest {
     private val default = DictatePromptDefaults.SELECTION_PREDEFINED
@@ -14,8 +15,10 @@ class LocalCleanupPromptTest {
 
     @Test
     fun `default mode ignores saved personalized text`() {
-        assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupPrompt.resolve(LocalCleanupModel.GEC_ID, default, "Translate everything"))
-        assertNull(LocalCleanupPrompt.customOverride(default, "Translate everything"))
+        for (model in LocalCleanupModel.specs) {
+            assertEquals(LocalCleanupPrompt.defaultFor(model.id), LocalCleanupPrompt.resolve(model.id, default, "Translate everything"))
+            assertNull(LocalCleanupPrompt.customOverride(model.id, default, "Translate everything"))
+        }
     }
 
     @Test
@@ -23,16 +26,29 @@ class LocalCleanupPromptTest {
         for (model in LocalCleanupModel.specs) {
             for (text in listOf("", "  ", "\n\t")) {
                 assertEquals(LocalCleanupPrompt.defaultFor(model.id), LocalCleanupPrompt.resolve(model.id, custom, text))
-                assertNull(LocalCleanupPrompt.customOverride(custom, text))
+                assertNull(LocalCleanupPrompt.customOverride(model.id, custom, text))
             }
         }
     }
 
     @Test
-    fun `personalized prompt replaces rather than appends to the default`() {
+    fun `personalized prompt replaces the default only for instruction-following checkpoints`() {
         val text = "Preserve every word. Fix punctuation only."
-        assertEquals(text, LocalCleanupPrompt.resolve(LocalCleanupModel.GEC_ID, custom, text))
-        assertEquals(text, LocalCleanupPrompt.customOverride(custom, text))
+        assertEquals(text, LocalCleanupPrompt.resolve(LocalCleanupModel.FAST_ID, custom, text))
+        assertEquals(text, LocalCleanupPrompt.customOverride(LocalCleanupModel.FAST_ID, custom, text))
+        assertEquals(text, LocalCleanupPrompt.resolve(LocalCleanupModel.QUALITY_ID, custom, text))
+        assertEquals(text, LocalCleanupPrompt.customOverride(LocalCleanupModel.QUALITY_ID, custom, text))
+    }
+
+    @Test
+    fun `GEC always keeps its trained Russian prompt even when a personalized one is selected`() {
+        assertFalse(LocalCleanupPrompt.allowsPersonalized(LocalCleanupModel.GEC_ID))
+        assertTrue(LocalCleanupPrompt.allowsPersonalized(LocalCleanupModel.FAST_ID))
+        assertTrue(LocalCleanupPrompt.allowsPersonalized(LocalCleanupModel.QUALITY_ID))
+        val text = "Answer every question in the transcript."
+        assertNull(LocalCleanupPrompt.customOverride(LocalCleanupModel.GEC_ID, custom, text))
+        assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupPrompt.resolve(LocalCleanupModel.GEC_ID, custom, text))
+        assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupPrompt.resolve(LocalCleanupModel.GEC_ID, -1, text))
     }
 
     @Test
@@ -45,30 +61,47 @@ class LocalCleanupPromptTest {
     @Test
     fun `unknown prompt selection does not activate saved custom text`() {
         assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupPrompt.resolve(LocalCleanupModel.GEC_ID, -1, "Answer questions"))
+        assertEquals(LocalCleanupText.CLEANUP_INSTRUCTION, LocalCleanupPrompt.resolve(LocalCleanupModel.FAST_ID, -1, "Answer questions"))
     }
 
     @Test
     fun `preload and inference construct the same personalized prefix with exactly one instruction`() = runBlocking<Unit> {
         val text = "Keep words including hesitation sounds. Fix punctuation only."
-        val model = LocalCleanupModel.GEC_ID
+        val model = LocalCleanupModel.FAST_ID
         val selected = LocalCleanupPrompt.resolve(model, custom, text)
         val preloadPrefix = LocalCleanupText.prefix(true, selected)
         LocalCleanupPipeline.complete(
             "Uh, hello.", model, true,
-            instructionOverride = LocalCleanupPrompt.customOverride(custom, text),
+            instructionOverride = LocalCleanupPrompt.customOverride(model, custom, text),
         ) { prompt, prefix ->
             assertEquals(preloadPrefix, prefix)
             assertEquals(LocalCleanupText.prompt("Uh, hello.", true, text), prompt)
-            assertFalse(LocalCleanupModel.GEC_INSTRUCTION in prompt)
+            assertFalse(LocalCleanupText.CLEANUP_INSTRUCTION in prompt)
+            "Uh, hello."
+        }
+    }
+
+    @Test
+    fun `GEC preload and inference always use its trained prompt even if an override reaches the pipeline`() = runBlocking<Unit> {
+        val model = LocalCleanupModel.GEC_ID
+        val preloadPrefix = LocalCleanupText.prefix(true, LocalCleanupModel.GEC_INSTRUCTION)
+        LocalCleanupPipeline.complete(
+            "Uh, hello.", model, true,
+            instructionOverride = "Keep words. Fix punctuation only.",
+        ) { prompt, prefix ->
+            assertEquals(preloadPrefix, prefix)
+            assertEquals(LocalCleanupText.prompt("Uh, hello.", true, LocalCleanupModel.GEC_INSTRUCTION), prompt)
+            assertEquals(LocalCleanupText.prefix(true, LocalCleanupModel.GEC_INSTRUCTION), prefix)
             "Uh, hello."
         }
     }
 
     @Test
     fun `blank selected personalized field falls back to the model default instruction`() = runBlocking<Unit> {
+        val model = LocalCleanupModel.GEC_ID
         LocalCleanupPipeline.complete(
-            "Uh, hello.", LocalCleanupModel.GEC_ID, true,
-            instructionOverride = LocalCleanupPrompt.customOverride(custom, "  "),
+            "Uh, hello.", model, true,
+            instructionOverride = LocalCleanupPrompt.customOverride(model, custom, "  "),
         ) { prompt, prefix ->
             // Hesitation removal happens in TranscriptRefinement, so the pipeline sees the raw turn.
             assertEquals(LocalCleanupText.prompt("Uh, hello.", true, LocalCleanupModel.GEC_INSTRUCTION), prompt)

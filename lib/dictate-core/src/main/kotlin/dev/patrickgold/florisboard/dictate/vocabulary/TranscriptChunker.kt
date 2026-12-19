@@ -11,8 +11,8 @@ package dev.patrickgold.florisboard.dictate.vocabulary
  */
 object TranscriptChunker {
     /**
-     * Conservative budget: inside the 2,048-token context the GEC checkpoint was trained with, and
-     * well inside the 4,096-token context the generic Qwen checkpoints use, even for Russian BPE.
+     * Conservative budget for the generic Qwen checkpoints' 4,096-token context. GEC was trained in
+     * a shorter 2,048-token context and uses its own smaller budget in the cleanup pipeline.
      */
     const val MAX_CHARS = 2_500
 

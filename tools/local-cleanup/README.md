@@ -13,17 +13,28 @@ pass have been removed. Retired editing requests are rejected before inference f
 Saved prompt data and legacy preference values remain on disk but do not participate in dictation.
 Model selection and the existing cleanup on/off preference are not reset.
 
-**Dictate -> Cleanup** provides the toggle, the existing model picker and a default/personalized prompt
-selector. The active prompt is visible and selectable. The selected model's default is also visible
-while a personalized prompt is active. Personalized text replaces, rather than appends to, the default
-only when explicitly selected and nonblank. Blank text falls back to that model's default. New cleanup
-prompt preferences are independent of the retired rewording instruction, so old custom text is not
-silently activated. The former prompt-panel keyboard action now opens cleanup settings.
+**Dictate -> Cleanup** provides the toggle, the existing model picker and, for instruction-following
+checkpoints, a default/personalized prompt selector. The active prompt is always visible. The selected
+model's default is also visible while a personalized prompt is active. Personalized text replaces,
+rather than appends to, the default only when explicitly selected and nonblank; blank text falls back
+to that model's default. New cleanup prompt preferences are independent of the retired rewording
+instruction, so old custom text is not silently activated. The former prompt-panel keyboard action
+now opens cleanup settings.
 
-Preloading and inference use the same resolved instruction. Changing that instruction changes the
-native prefix, invalidating stale prefix state. Default prompts are unchanged. Personalized prompts
-can increase token cost and reduce GEC accuracy; the UI warns that GEC was trained with its Russian
-default.
+The Qwen3.5-0.8B GEC checkpoint is a single-turn proofreader. Its GGUF carries the stock Qwen3.5
+chat template (it does not inject a system prompt by itself), and the publisher's deployment contract
+requires one exact Russian system instruction, thinking off and greedy decoding. The app already
+supplies that instruction and the empty `<think>` block; unrelated, translated or personalized
+prompts push the model out of distribution. `LocalCleanupModel.supportsEditing` therefore marks only
+the Qwen3 0.6B/1.7B checkpoints as prompt-customizable: `LocalCleanupPrompt` ignores a saved custom
+prompt whenever GEC is selected, `LocalCleanupPipeline` also ignores a raw override defensively, and
+the settings screen hides the prompt selector for GEC and shows the fixed trained instruction
+instead. Preloading and inference use the same resolved instruction. Changing a customizable
+instruction changes the native prefix, invalidating stale prefix state.
+
+GEC was trained in a 2,048-token context, so `LocalCleanupPipeline` chunks it under a smaller
+2,000-character budget (`LocalCleanupModel.GEC_MAX_CHUNK_CHARS`); the generic Qwen3 checkpoints keep
+the 2,500-character budget.
 
 The deterministic filter in `dev.patrickgold.florisboard.dictate.vocabulary.HesitationFilter` runs
 on the transcript itself, not inside this pipeline. It removes standalone English and Russian
@@ -33,11 +44,28 @@ was nothing but fillers unchanged. It applies on every dictation, even when clea
 An explicit non-English language disables it; auto-detect filters per script. Automatic language
 detection is not a semantic classifier, so ambiguous forms may remain.
 
-The guard now judges edits individually: filler/repeat deletions, punctuation, casing, personal
-vocabulary substitutions and dictionary-backed spelling fixes are allowed; a disallowed substitution
-is reverted, and a structural change keeps the filtered pre-model text. Numbers, negations and
-symbols remain invariants. Long transcripts are split at sentence/paragraph boundaries under a
-2,500-character budget so a model context limit cannot discard the whole cleanup.
+The guard now aligns source and output tokens and judges every edit locally. Numbers, negations,
+symbols, internal word casing and protected personal terms remain whole-text invariants; the whole
+model output is kept unchanged only if those fail or the output cannot be aligned. Allowed edits are
+filler/repeat deletions, punctuation, casing, personal-vocabulary substitutions, bounded word
+replacements and word splits/merges; anything else is reverted locally, so the model's punctuation
+and capitalisation survive around the reverted edit.
+
+Replacement policy (`VocabularyCorrector.isCleanupFix`): an unknown token may become a known one at
+up to two edits (three for words of 8+ characters), including first-letter slips. Two known tokens
+are exchanged only for a bounded ending/inflection change that keeps a shared stem (same script,
+same first letter, common prefix of at least `min(length) - 3` and at least two characters, at most
+three trailing characters different) — e.g. `школа` -> `школу`, `there` -> `their`, `to` -> `too`.
+Bare phonetic similarity is deliberately not enough: `купить` -> `копить`, `компания` -> `кампания`
+and `form` -> `from` stay rejected. `VocabularyCorrector.isCompoundFix` allows bounded splits and
+merges such as `alot` -> `a lot`, `кто то` -> `кто-то` or `some thing` -> `something` only when the
+joined forms match up to separators and at most one edit, every non-trivial piece is a known word or
+known hyphenated form, and a known word is never split. The original strict `isSpellingFix` remains
+available for dictionary-backed candidate tooling.
+
+`TranscriptRefinement` runs `MeaningGuard` once on the model output; the second guard pass exists
+only when deterministic number normalization actually changed text on either side. Long transcripts
+are split at sentence/paragraph boundaries so a model context limit cannot discard the whole cleanup.
 
 `HesitationFilterTest`, `MeaningGuardTest`, `TranscriptChunkerTest`, `TranscriptRefinementTest`,
 `LocalCleanupPromptTest` and `LocalCleanupPipelineTest` cover these rules, the public provider's

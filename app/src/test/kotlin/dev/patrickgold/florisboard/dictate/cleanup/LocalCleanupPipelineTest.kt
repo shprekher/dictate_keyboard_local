@@ -45,6 +45,24 @@ class LocalCleanupPipelineTest {
     }
 
     @Test
+    fun `GEC long transcripts are split under its smaller training-context budget`() = runBlocking<Unit> {
+        // 2,099 characters: inside the generic 2,500-character budget, outside GEC's 2,000.
+        val input = "word ".repeat(420).trim()
+        var gecCalls = 0
+        LocalCleanupPipeline.complete(input, gec, true) { _, _ ->
+            gecCalls++
+            "ok"
+        }
+        assertEquals(2, gecCalls)
+        var genericCalls = 0
+        LocalCleanupPipeline.complete(input, LocalCleanupModel.QUALITY_ID, true) { _, _ ->
+            genericCalls++
+            input
+        }
+        assertEquals(1, genericCalls)
+    }
+
+    @Test
     fun `protected wording and paragraphs reach inference intact`() = runBlocking<Unit> {
         for (input in listOf("Use the UM model.", "He said \"uh\", not \"ah\".", "First.\n\nSecond.", "В целом получается неплохо.\n\nДовольно быстро.")) {
             val output = LocalCleanupPipeline.complete(input, gec, true) { prompt, _ ->

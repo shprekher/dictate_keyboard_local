@@ -107,6 +107,103 @@ class VocabularyTest {
         assertFalse(MeaningGuard.accept("hello", "um hello"))
         assertFalse(MeaningGuard.accept("hello", "hello hello"))
     }
+    @Test fun `cleanup replacement policy accepts bounded endings and unknown-word typos but rejects risky homophones`() {
+        val c = VocabularyCorrector(Lexicon { it in setOf(
+            "their", "there", "where", "компания", "кампания", "купить", "копить", "школа", "школу",
+            "to", "too", "form", "from", "вдруг", "привет", "преподаватель",
+        ) })
+        for ((from, to) in listOf(
+            "there" to "their",
+            "школа" to "школу",
+            "to" to "too",
+            "фдруг" to "вдруг",
+            "превет" to "привет",
+            "припадаватиль" to "преподаватель",
+        )) {
+            assertTrue(c.isCleanupFix(from, to), "$from -> $to")
+        }
+        for ((from, to) in listOf(
+            "купить" to "копить",
+            "компания" to "кампания",
+            "form" to "from",
+            "there" to "where",
+            "привет" to "превет",
+            "а" to "я",
+            "there" to "th3re",
+            "кот" to "пёс",
+        )) {
+            assertFalse(c.isCleanupFix(from, to), "$from -> $to should be rejected")
+        }
+        assertFalse(c.isSpellingFix("фдруг", "вдруг"), "the original strict spelling check is unchanged")
+    }
+
+    @Test fun `compound policy allows bounded splits and merges only into known words`() {
+        val c = VocabularyCorrector(Lexicon { it in setOf(
+            "lot", "something", "кто", "то", "кто-то", "кто-нибудь", "some", "thing",
+        ) })
+        for ((from, to) in listOf(
+            "alot" to "a lot",
+            "some thing" to "something",
+            "кто то" to "кто-то",
+            "кто-нибудь" to "кто нибудь",
+        )) {
+            if (from == "кто-нибудь") assertFalse(c.isCompoundFix(from, to), "known hyphenated form is never split")
+            else assertTrue(c.isCompoundFix(from, to), "$from -> $to")
+        }
+        for ((from, to) in listOf(
+            "something" to "some thing",
+            "some thing" to "somethink",
+            "there" to "their",
+            "alot" to "a lots",
+            "some thing" to "некоторые вещи",
+        )) {
+            assertFalse(c.isCompoundFix(from, to), "$from -> $to should be rejected")
+        }
+    }
+
+    @Test fun `refinement applies contextual fixes and keeps punctuation when a merge is rejected`() = runBlocking {
+        val c = VocabularyCorrector(Lexicon { it in setOf(
+            "ты", "знаешь", "где", "он", "живёт", "они", "пошли", "в", "школа", "школу",
+            "кто", "то", "кто-то", "пришёл", "есть", "a", "lot", "of", "work", "у", "нас",
+        ) })
+        assertEquals(
+            "Ты знаешь, где он живёт?",
+            TranscriptRefinement.refine("ты знаешь где он жывёт", empty, c, false) { "Ты знаешь, где он живёт?" },
+        )
+        assertEquals(
+            "Они пошли в школу?",
+            TranscriptRefinement.refine("они пошли в школа", empty, c, false) { "Они пошли в школу?" },
+        )
+        assertEquals(
+            "Кто-то пришёл?",
+            TranscriptRefinement.refine("кто то пришёл", empty, c, false) { "Кто-то пришёл?" },
+        )
+        assertEquals(
+            "У нас a lot работы?",
+            TranscriptRefinement.refine("у нас alot работы", empty, c, false) { "У нас a lot работы?" },
+        )
+        // The same merge with a dictionary that does not know "кто-то" is reverted locally; the
+        // question mark and capitalisation from the model survive.
+        val limited = VocabularyCorrector(Lexicon { it in setOf("кто", "пришёл") })
+        assertEquals(
+            "Кто то пришёл?",
+            TranscriptRefinement.refine("кто то пришёл", empty, limited, false) { "Кто-то пришёл?" },
+        )
+    }
+
+    @Test fun `several misspelled words are fixed and a locally reverted word keeps casing and question mark`() = runBlocking {
+        val c = VocabularyCorrector(Lexicon { it in setOf("почему", "сломался", "микрофон") })
+        assertEquals(
+            "Почему сломался микрофон?",
+            TranscriptRefinement.refine("почему сломалса микрафон", empty, c, false) { "Почему сломался микрофон?" },
+        )
+        val emptyLexicon = VocabularyCorrector(Lexicon { false })
+        assertEquals(
+            "Почему сломалса микрафон?",
+            TranscriptRefinement.refine("почему сломалса микрафон", empty, emptyLexicon, false) { "Почему сломался микрофон?" },
+        )
+    }
+
     @Test fun `bounded work for malformed long utterances`() = runBlocking {
         val raw = "x".repeat(100001)
         assertEquals(raw, TranscriptRefinement.refine(raw, empty, corrector, true) { error("must not run") })

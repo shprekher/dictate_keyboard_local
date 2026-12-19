@@ -20,9 +20,10 @@ class LocalCleanupTextTest {
             "false starts",
             "Preserve meaningful expressions",
             "Correct spelling, grammar, punctuation, and capitalization",
+            "Put a question mark at the end of a direct question",
+            "Fix misspelled or contextually wrong words, homophones",
             "Preserve meaning, names, numbers, negation, tone, and original language",
             "Do not add information, translate, or answer questions",
-            "If uncertain, keep the original wording",
             "Return only the cleaned transcript",
         ).forEach {
             assertTrue(it in instruction, "missing prompt guidance: $it")

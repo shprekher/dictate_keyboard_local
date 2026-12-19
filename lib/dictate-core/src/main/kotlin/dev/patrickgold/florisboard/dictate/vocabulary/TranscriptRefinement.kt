@@ -9,8 +9,10 @@ import kotlinx.coroutines.CancellationException
  *
  * The hesitation filter is deliberately before the model and outside its control: a transcript is
  * freed of standalone fillers whether cleanup is enabled, installed, or succeeds. The model is then
- * asked to do the part it is good at (punctuation, casing, spelling, self-corrections), and the
- * guard judges its edits one by one instead of discarding the whole answer.
+ * asked to do the part it is good at (punctuation, casing, spelling, context repairs,
+ * self-corrections), and the guard judges its edits one by one: bounded replacements and
+ * splits/merges are accepted, while rejected edits are reverted locally instead of discarding the
+ * whole answer (punctuation fixes survive).
  *
  * Uncertain fuzzy candidates are not injected into the model prompt: that could manufacture words.
  */
@@ -51,22 +53,24 @@ object TranscriptRefinement {
             source
         }
         val spellingFix: (String, String) -> Boolean = { from, to ->
-            personal.mapsTo(from, to) || corrector.isSpellingFix(from, to)
+            personal.mapsTo(from, to) || corrector.isCleanupFix(from, to)
         }
-        val repaired = MeaningGuard.repair(source, proposed, spellingFix, personal::isPreferred)
+        val repaired = MeaningGuard.repair(
+            source, proposed, spellingFix, personal::isPreferred, corrector::isCompoundFix,
+        )
         val cleaned = if (personal.retainsTerms(source, repaired)) personal.apply(repaired) else source
-        val normalized = if (normalizeNumbers) {
-            NumberNormalizer.normalize(cleaned, personal.protectedRanges(cleaned))
-        } else {
-            cleaned
-        }
-        // Independent final comparison against the same deterministic numeric grammar on the source.
-        val expected = if (normalizeNumbers) {
-            NumberNormalizer.normalize(source, personal.protectedRanges(source))
-        } else {
-            source
-        }
-        return if (MeaningGuard.accept(expected, normalized, spellingFix, personal::isPreferred)) {
+        // Without number normalization the first guard pass already validated the text; do not
+        // align and judge the same output a second time.
+        if (!normalizeNumbers) return cleaned
+        val normalized = NumberNormalizer.normalize(cleaned, personal.protectedRanges(cleaned))
+        val expected = NumberNormalizer.normalize(source, personal.protectedRanges(source))
+        // Number normalization already ran deterministically on both sides; only re-check when it
+        // actually changed something, so an ordinary transcript pays for one guard pass.
+        if (normalized == cleaned && expected == source) return cleaned
+        return if (MeaningGuard.accept(
+                expected, normalized, spellingFix, personal::isPreferred, corrector::isCompoundFix,
+            )
+        ) {
             normalized
         } else {
             expected

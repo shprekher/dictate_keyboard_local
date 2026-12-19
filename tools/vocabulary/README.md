@@ -85,13 +85,18 @@ final insertion stage, as before; these are explicit user transformations outsid
   it is not unrestricted contextual ASR rescoring or an automatic grammar corrector.
 * Slang roots (кринж, вайб, рофл, имб, etc.) suppress candidate generation across inflections.
   **All** other unknown terms still remain unchanged. No forced translation/transliteration.
-* The guard judges edits individually. It allows punctuation, capitalization, hesitation-sound
-  and immediate nonnumeric/nonnegative repetition removal, explicit personal-vocabulary
-  substitutions and dictionary-backed spelling fixes (unknown -> known, same first letter and
-  script, at most two edits). A disallowed substitution is reverted on its own; a structural
-  change (inserted word, reordering, deleted content word, negation, number or symbol change)
-  keeps the filtered pre-Qwen text. It is a lexical safeguard, **not proof that punctuation
-  cannot change meaning**.
+* The guard judges edits locally. Whole-output invariants are numbers, negations, symbols,
+  internal word casing and protected personal terms; if those fail (or the model output cannot
+  be aligned) the filtered pre-Qwen text is kept. Otherwise punctuation, capitalization,
+  hesitation-sound and immediate nonnumeric/nonnegative repetition removal, explicit
+  personal-vocabulary substitutions and bounded replacements are allowed, and each rejected
+  edit is reverted on its own so model punctuation survives. `isCleanupFix` accepts unknown ->
+  known fixes at up to two edits (three for words of 8+ characters), including first-letter
+  slips, and known -> known exchanges only for shared-stem ending/inflection changes (not bare
+  phonetic similarity such as `купить` -> `копить`). `isCompoundFix` accepts bounded splits and
+  merges (`alot` -> `a lot`, `кто то` -> `кто-то`) into known words or hyphenated forms; known
+  words are never split. It is a lexical safeguard, **not proof that a replacement or
+  punctuation change cannot change meaning**.
 * Small single-token 1-forms (`one`, `один/одна/одно/одни`) are converted only with positive
   numeric evidence: a quantity cue (`percent`, `час`, `рубль`, `person`), an address/phone/date
   context, a neighbouring numeral, a quantity preposition (`at`, `около`), or a standalone number.

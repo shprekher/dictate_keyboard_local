@@ -115,6 +115,85 @@ class VocabularyCorrector(
         return damerau(a, b) <= 2
     }
 
+    /**
+     * A bounded replacement allowed during automatic cleanup.
+     *
+     * An unknown token may become a known one at up to two edits (three for long words of 8+
+     * characters), including first-letter slips. Two known tokens are exchanged only for a bounded
+     * ending/inflection change that keeps the shared stem: same script, same first letter, a common
+     * prefix of at least `min(length) - 3` (and at least two characters) and at most three trailing
+     * characters different — e.g. "школа" -> "школу", "there" -> "their", "to" -> "too". A bare
+     * phonetic resemblance is not enough ("купить" -> "копить" and "компания" -> "кампания" are
+     * rejected). Target membership in the bundled dictionary is always required. Capitalisation,
+     * digits and personal-vocabulary protection are enforced by the caller.
+     */
+    fun isCleanupFix(from: String, to: String): Boolean {
+        val a = normalizeForFix(from)
+        val b = normalizeForFix(to)
+        if (a == b) return true
+        if (a.length !in 2..32 || b.length !in 2..32) return false
+        if (a.any(Char::isDigit) || b.any(Char::isDigit)) return false
+        if (a.any { !it.isLetter() && it != '\'' && it != '-' } || b.any { !it.isLetter() && it != '\'' && it != '-' }) return false
+        if (!sameScript(a, b)) return false
+        if (!lexicon.contains(b)) return false
+        val distance = damerau(a, b)
+        if (!lexicon.contains(a)) {
+            val limit = if (a.length >= 8 && b.length >= 8) 3 else 2
+            return distance <= limit
+        }
+        if (a.first() != b.first()) return false
+        var shared = 0
+        while (shared < a.length && shared < b.length && a[shared] == b[shared]) shared++
+        val shortest = minOf(a.length, b.length)
+        val suffix = maxOf(a.length, b.length) - shared
+        return shared >= maxOf(2, shortest - 3) && suffix <= 3
+    }
+
+    /**
+     * A bounded split or merge of adjacent tokens, e.g. "alot" -> "a lot", "кто то" -> "кто-то",
+     * "some thing" -> "something". One side must be a single token and the other two to four; the
+     * joined forms must be equal up to separators (hyphen/apostrophe/space) and one edit, use one
+     * script, and every non-trivial resulting piece must be a known word or known hyphenated form.
+     * Splitting a word that is already known (or a known hyphenated form) is rejected.
+     */
+    fun isCompoundFix(from: String, to: String): Boolean {
+        if (from.length > 64 || to.length > 64) return false
+        val sourceWords = wordPattern.findAll(from).map { it.value }.toList()
+        val targetWords = wordPattern.findAll(to).map { it.value }.toList()
+        if (sourceWords.isEmpty() || targetWords.isEmpty()) return false
+        if (sourceWords.size > 4 || targetWords.size > 4) return false
+        val sourceSingle = sourceWords.size == 1
+        val targetSingle = targetWords.size == 1
+        if (sourceSingle == targetSingle) return false
+        val a = sourceWords.joinToString("") { canonicalForFix(it) }
+        val b = targetWords.joinToString("") { canonicalForFix(it) }
+        if (a.isEmpty() || b.isEmpty() || a.length > 48 || b.length > 48) return false
+        if (a.any(Char::isDigit) || b.any(Char::isDigit)) return false
+        if (!sameScript(a, b)) return false
+        if (damerau(a, b) > 1) return false
+        return if (sourceSingle) {
+            if (knownCompound(sourceWords.single())) return false
+            val target = targetWords
+            target.any { it.length >= 2 } && target.all { it.length < 2 || knownCompound(it) }
+        } else {
+            knownCompound(targetWords.single())
+        }
+    }
+
+    private fun normalizeForFix(word: String): String =
+        fold(word).replace('’', '\'')
+
+    private fun canonicalForFix(word: String): String =
+        normalizeForFix(word).replace("-", "").replace("'", "")
+
+    private fun knownCompound(word: String): Boolean {
+        val folded = normalizeForFix(word)
+        if (lexicon.contains(folded)) return true
+        val parts = folded.split('-', '\'').filter { it.isNotEmpty() }
+        if (parts.size < 2) return false
+        return parts.all { it.length < 2 || lexicon.contains(it) }
+    }
+
     private fun sameScript(a: String, b: String): Boolean {
         fun script(word: String): Int? {
             var latin = false

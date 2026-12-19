@@ -32,9 +32,11 @@ internal object LocalCleanupPipeline {
         // The deterministic filter in TranscriptRefinement removes them on the normal path.
         if (HesitationFilter.apply(input, language).none { it.isLetterOrDigit() }) return input
 
-        val personalized = instructionOverride?.takeIf { it.isNotBlank() }
+        // GEC is a single-turn proofreader trained with one exact system prompt; an unrelated or
+        // translated instruction pushes it out of distribution, so ignore overrides defensively.
+        val personalized = instructionOverride?.takeIf { it.isNotBlank() && LocalCleanupModel.supportsEditing(modelId) }
         val instruction = personalized ?: LocalCleanupPrompt.defaultFor(modelId)
-        val chunks = TranscriptChunker.chunk(input)
+        val chunks = TranscriptChunker.chunk(input, LocalCleanupModel.chunkCharsFor(modelId))
         val output = if (chunks.size == 1) {
             cleanupChunk(input, cleanupOnly, instruction, infer)
         } else {

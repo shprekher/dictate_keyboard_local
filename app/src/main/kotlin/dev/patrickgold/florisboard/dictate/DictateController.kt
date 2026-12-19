@@ -3802,13 +3802,14 @@ object DictateController {
     private suspend fun cleanupTranscript(context: Context, transcript: String, enabled: Boolean): String =
         LocalCleanupPipeline.automatic(transcript, enabled) {
             _state.value = UiState.Rewording(context.getString(R.string.dictate__local_cleanup_running))
+            val modelId = cleanupModelId()
             cleanupOrKeep(transcript) {
                 LocalCleanupProvider.complete(
-                    transcript, cleanupModelId(), prefs.dictate.requestTimeout.get().toLong() * 1000,
+                    transcript, modelId, prefs.dictate.requestTimeout.get().toLong() * 1000,
                     cleanupOnly = true,
                     language = prefs.dictate.activeInputLanguage.get(),
                     instructionOverride = LocalCleanupPrompt.customOverride(
-                        prefs.dictate.cleanupPromptSelection.get(), prefs.dictate.cleanupPromptCustom.get(),
+                        modelId, prefs.dictate.cleanupPromptSelection.get(), prefs.dictate.cleanupPromptCustom.get(),
                     ),
                 ).also { DictateStats.recordRewording(prefs) }
             }

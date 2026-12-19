@@ -1,6 +1,7 @@
 /* Copyright 2026. SPDX-License-Identifier: Apache-2.0 */
 package dev.patrickgold.florisboard.dictate.cleanup
 
+import dev.patrickgold.florisboard.dictate.vocabulary.TranscriptChunker
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -31,6 +32,14 @@ class LocalCleanupModelTest {
         )
         assertEquals(LocalCleanupModel.GEC_INSTRUCTION, LocalCleanupModel.instructionFor(spec.id))
         assertEquals(listOf("en", "ru", "kk"), spec.languages)
+    }
+
+    @Test
+    fun `GEC uses a smaller chunk budget than the generic checkpoints`() {
+        assertEquals(LocalCleanupModel.GEC_MAX_CHUNK_CHARS, LocalCleanupModel.chunkCharsFor(LocalCleanupModel.GEC_ID))
+        assertEquals(TranscriptChunker.MAX_CHARS, LocalCleanupModel.chunkCharsFor(LocalCleanupModel.QUALITY_ID))
+        assertEquals(TranscriptChunker.MAX_CHARS, LocalCleanupModel.chunkCharsFor(LocalCleanupModel.FAST_ID))
+        assertTrue(LocalCleanupModel.GEC_MAX_CHUNK_CHARS < TranscriptChunker.MAX_CHARS)
     }
 
     @Test

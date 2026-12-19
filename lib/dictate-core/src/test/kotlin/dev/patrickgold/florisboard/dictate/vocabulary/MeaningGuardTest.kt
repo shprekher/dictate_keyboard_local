@@ -78,4 +78,82 @@ class MeaningGuardTest {
         assertEquals("Hello.", MeaningGuard.repair("hello", "Hello."))
         assertTrue(MeaningGuard.accept("hello", "Hello."))
     }
+
+    @Test
+    fun `a rejected split or merge keeps the rest of the cleanup including question mark and casing`() {
+        assertEquals(
+            "Кто то пришёл?",
+            MeaningGuard.repair("кто то пришёл", "Кто-то пришёл?"),
+        )
+        assertEquals(
+            "Кто-то пришёл?",
+            MeaningGuard.repair("кто то пришёл", "Кто-то пришёл?", compoundFix = { from, to ->
+                from == "кто то" && to.lowercase() == "кто-то"
+            }),
+        )
+    }
+
+    @Test
+    fun `a rejected insertion is dropped locally while punctuation survives`() {
+        assertEquals(
+            "Ты знаешь, где он живёт?",
+            MeaningGuard.repair("ты знаешь где он живёт", "Ты просто знаешь, где он живёт?"),
+        )
+        assertEquals(
+            "Ты знаешь, где он живёт?",
+            MeaningGuard.repair("ты знаешь где он живёт", "Ты знаешь, где он живёт? Он дома."),
+        )
+    }
+
+    @Test
+    fun `accepted and rejected replacements are judged locally and keep model punctuation`() {
+        val school = { from: String, to: String -> from == "школа" && to == "школу" }
+        assertEquals(
+            "Они пошли в школу?",
+            MeaningGuard.repair("они пошли в школа", "Они пошли в школу?", spellingFix = school),
+        )
+        assertEquals(
+            "Они пошли в школа?",
+            MeaningGuard.repair("они пошли в школа", "Они пошли в школу?", spellingFix = { _, _ -> false }),
+        )
+        assertEquals(
+            "They went to their house?",
+            MeaningGuard.repair("they went to there house", "They went to their house?", spellingFix = { from, to ->
+                from == "there" && to == "their"
+            }),
+        )
+    }
+
+    @Test
+    fun `split and merge reverts restore source words locally`() {
+        assertEquals(
+            "They have alot of work?",
+            MeaningGuard.repair("they have alot of work", "They have a lot of work?"),
+        )
+        assertEquals(
+            "They have a lot of work?",
+            MeaningGuard.repair("they have alot of work", "They have a lot of work?", compoundFix = { from, to ->
+                from == "alot" && to == "a lot"
+            }),
+        )
+        assertEquals(
+            "They have some thing?",
+            MeaningGuard.repair("they have some thing", "They have something?", compoundFix = { _, _ -> false }),
+        )
+    }
+
+    @Test
+    fun `protected tokens cannot be changed by broad replacements`() {
+        assertFalse(
+            MeaningGuard.accept(
+                "um hello", "hi hello",
+                spellingFix = { _, _ -> true },
+                protected = { it == "um" },
+            ),
+        )
+        assertEquals(
+            "um hello",
+            MeaningGuard.repair("um hello", "hi hello", spellingFix = { _, _ -> true }, protected = { it == "um" }),
+        )
+    }
 }

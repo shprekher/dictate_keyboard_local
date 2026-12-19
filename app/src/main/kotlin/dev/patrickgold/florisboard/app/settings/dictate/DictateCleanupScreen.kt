@@ -41,6 +41,7 @@ fun DictateCleanupScreen() = FlorisScreen {
         val selection by prefs.dictate.cleanupPromptSelection.collectAsState()
         val custom by prefs.dictate.cleanupPromptCustom.collectAsState()
         val default = LocalCleanupPrompt.defaultFor(model)
+        val customizable = LocalCleanupPrompt.allowsPersonalized(model)
         PersonalVocabularyPreference(prefs.dictate.personalVocabulary)
         SwitchPreference(
             prefs.dictate.normalizeNumbers,
@@ -59,25 +60,33 @@ fun DictateCleanupScreen() = FlorisScreen {
             summary = LocalCleanupModel.byIdOrNull(model)?.displayName ?: model,
             onClick = { nav.navigate(Routes.Settings.DictateProviders) },
         )
-        PromptSelectionPreference(
-            pref = prefs.dictate.cleanupPromptSelection,
-            title = stringRes(R.string.dictate__cleanup_prompt_title),
-            icon = Icons.Default.Psychology,
-            entries = listPrefEntries {
-                entry(DictatePromptDefaults.SELECTION_PREDEFINED, stringRes(R.string.dictate__cleanup_prompt_default))
-                entry(DictatePromptDefaults.SELECTION_CUSTOM, stringRes(R.string.dictate__cleanup_prompt_custom))
-            },
-            infoTitle = stringRes(R.string.dictate__cleanup_prompt_default),
-            infoDescription = stringRes(R.string.dictate__cleanup_prompt_help),
-            infoPromptText = default,
-            customPref = prefs.dictate.cleanupPromptCustom,
-            customPlaceholder = stringRes(R.string.dictate__cleanup_prompt_placeholder),
-        )
-        Text(
-            stringRes(R.string.dictate__cleanup_prompt_help),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        if (customizable) {
+            PromptSelectionPreference(
+                pref = prefs.dictate.cleanupPromptSelection,
+                title = stringRes(R.string.dictate__cleanup_prompt_title),
+                icon = Icons.Default.Psychology,
+                entries = listPrefEntries {
+                    entry(DictatePromptDefaults.SELECTION_PREDEFINED, stringRes(R.string.dictate__cleanup_prompt_default))
+                    entry(DictatePromptDefaults.SELECTION_CUSTOM, stringRes(R.string.dictate__cleanup_prompt_custom))
+                },
+                infoTitle = stringRes(R.string.dictate__cleanup_prompt_default),
+                infoDescription = stringRes(R.string.dictate__cleanup_prompt_help),
+                infoPromptText = default,
+                customPref = prefs.dictate.cleanupPromptCustom,
+                customPlaceholder = stringRes(R.string.dictate__cleanup_prompt_placeholder),
+            )
+            Text(
+                stringRes(R.string.dictate__cleanup_prompt_help),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        } else {
+            Text(
+                stringRes(R.string.dictate__cleanup_prompt_fixed),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
         Text(
             stringRes(R.string.dictate__cleanup_prompt_active),
             style = MaterialTheme.typography.titleSmall,
@@ -89,7 +98,7 @@ fun DictateCleanupScreen() = FlorisScreen {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        if (LocalCleanupPrompt.customOverride(selection, custom) != null) {
+        if (LocalCleanupPrompt.customOverride(model, selection, custom) != null) {
             Text(
                 stringRes(R.string.dictate__cleanup_prompt_default),
                 style = MaterialTheme.typography.titleSmall,

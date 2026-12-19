@@ -8,11 +8,9 @@ object LocalCleanupText {
 
         Remove hesitation sounds, meaningless fillers, stutters, repeated words, and false starts. Preserve meaningful expressions.
 
-        Correct spelling, grammar, punctuation, and capitalization. Preserve meaning, names, numbers, negation, tone, and original language.
+        Correct spelling, grammar, punctuation, and capitalization. Put a question mark at the end of a direct question and an exclamation mark at the end of an exclamation; split run-on sentences. Fix misspelled or contextually wrong words, homophones, and incorrectly split or joined words. Preserve meaning, names, numbers, negation, tone, and original language.
 
-        Do not add information, translate, or answer questions. If uncertain, keep the original wording.
-
-        Return only the cleaned transcript.
+        Do not add information, translate, or answer questions. Return only the cleaned transcript.
     """.trimIndent()
     const val EDIT_INSTRUCTION = "Follow the user's text editing request. Preserve the source language " +
         "unless translation is explicitly requested. Return only the edited text, without explanations, " +

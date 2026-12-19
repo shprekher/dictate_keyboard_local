@@ -30,13 +30,17 @@ the selected models.
   Dolphin and others, downloaded explicitly by the user.
 - **Realtime and batch transcription**, floating-button dictation into any app, transcription
   history with optional retained audio, file/voice-note transcription from the share sheet.
-- **Deterministic hesitation removal, then optional on-device cleanup** with llama.cpp and a Qwen3
-  checkpoint. Standalone fillers (`uh`, `um`, `hmm`, `er`, Russian `э`/`эм`) are removed before
-  the model, on every dictation, whether cleanup is on or off. The model adds punctuation, casing,
-  spelling and clear self-corrections; an edit-aware guard reverts changes it cannot verify.
-  Cleanup failure retains the filtered transcript. Model output can still contain mistakes.
-- **Visible cleanup prompt** — the model's default instruction is shown, and a personalized prompt
-  can replace it (blank falls back to the default).
+- **Deterministic hesitation removal, then optional on-device cleanup** with llama.cpp and Qwen3 /
+  Qwen3.5 checkpoints. Standalone fillers (`uh`, `um`, `hmm`, `er`, Russian `э`/`эм`) are removed
+  before the model, on every dictation, whether cleanup is on or off. The model adds punctuation,
+  casing, spelling, bounded context repairs and clear self-corrections; an edit-aware guard accepts
+  bounded replacements, shared-stem ending changes and word splits/merges, and reverts disallowed
+  edits locally instead of discarding the whole answer. Numbers, negations, symbols and personal
+  terms remain invariants. Cleanup failure retains the filtered transcript. Model output can still
+  contain mistakes.
+- **Visible cleanup prompt** — the model's default instruction is shown; instruction-following Qwen3
+  checkpoints accept a personalized prompt (blank falls back to the default), while Qwen3.5 GEC
+  always uses its trained Russian prompt because an unrelated system prompt degrades it.
 - **Bilingual vocabulary and number normalization** — English/Russian dictionaries, a personal
   vocabulary, ranked spelling candidates and deterministic spoken-number conversion. Fuzzy
   candidates are not applied automatically; explicit personal alternatives can be substituted.
